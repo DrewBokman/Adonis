@@ -70,7 +70,7 @@ end
 		OnCaret(line, column, position): called when the caret moves
 		OnSave and OnRun: called by Ctrl+S, and by Ctrl+Enter or F5
 		Props: applied to the container
-	Returns a controller with Box, Focus(), GoTo(line, column) and SetText(text).
+	Returns a controller with Container, Box, Focus() and GoTo(line, column).
 ]]
 return function(scope, options)
 	local text = options.Text
@@ -187,7 +187,8 @@ return function(scope, options)
 			local lineEnd = string.find(source, "\n", lineStart, true) or (#source + 1)
 			local finish = math.clamp(diagnostic.Finish, start, math.max(start, lineEnd - 1))
 			local from = pixelOf(source, start)
-			local width = math.max(charWidth, (finish - start + 1) * charWidth)
+			local underlined = string.sub(source, start, finish)
+			local width = math.max(charWidth, (utf8.len(underlined) or #underlined) * charWidth)
 			local color = Theme.color(SEVERITY_COLORS[diagnostic.Severity] or "Info")
 			New(markScope, "Frame", {
 				BackgroundColor3 = color,
@@ -328,13 +329,20 @@ return function(scope, options)
 		)
 	end
 
+	-- Texts set by the editor itself, which aren't treated as typing. The change is only seen after the text is set
+	-- when signals are deferred, so a flag set around it wouldn't do.
+	local expected = {}
+	local function setText(value: string)
+		if box.Text ~= value then
+			expected[value] = true
+			box.Text = value
+		end
+	end
+
 	-- Replaces text and puts the caret after the replacement, as one change
-	local applying = false
 	local function replace(from: number, to: number, replacement: string)
 		local source = box.Text
-		applying = true
-		box.Text = string.sub(source, 1, from - 1) .. replacement .. string.sub(source, to)
-		applying = false
+		setText(string.sub(source, 1, from - 1) .. replacement .. string.sub(source, to))
 		box.CursorPosition = from + #replacement
 	end
 
@@ -359,7 +367,14 @@ return function(scope, options)
 	local previousText = ""
 	local function onTextChanged()
 		local source = box.Text
-		if string.find(source, "[\t\r]") then
+		local removed, inserted, at = difference(previousText, source)
+		if suggestions and removed == "" and inserted == "\t" then
+			-- The text box typed a tab, which picks the suggestion instead
+			setText(previousText)
+			box.CursorPosition = at
+			accept()
+			return
+		elseif string.find(source, "[\t\r]") then
 			-- Tabs become spaces and carriage returns are dropped, keeping the caret where it was
 			local cursor = box.CursorPosition
 			local before = string.sub(source, 1, math.max(0, cursor - 1))
@@ -378,23 +393,19 @@ return function(scope, options)
 		paint()
 		layout()
 
-		if applying then
+		if expected[source] then
+			expected[source] = nil
 			return
 		end
-		local removed, inserted, at = difference(old, source)
 		if inserted == "\n" and removed == "" then
 			if suggestions then
 				-- Enter picks the suggestion rather than starting a line
-				applying = true
-				box.Text = old
-				applying = false
+				setText(old)
 				box.CursorPosition = at
 				accept()
 				return
 			elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl) then
-				applying = true
-				box.Text = old
-				applying = false
+				setText(old)
 				box.CursorPosition = at
 				return -- Ctrl+Enter runs instead
 			end
@@ -424,7 +435,15 @@ return function(scope, options)
 		end
 	end
 	scope:Connect(box:GetPropertyChangedSignal("Text"), onTextChanged)
+	-- Where the caret is put back to after the arrow keys moved it while choosing a suggestion
+	local navigatingTo = nil
 	scope:Connect(box:GetPropertyChangedSignal("CursorPosition"), function()
+		if navigatingTo then
+			if box.CursorPosition == navigatingTo then
+				navigatingTo = nil
+			end
+			return -- The text box moved the caret to another line, which shouldn't close the suggestions
+		end
 		if box.CursorPosition > 0 then
 			lastCursor = box.CursorPosition
 		end
@@ -487,9 +506,16 @@ return function(scope, options)
 		if suggestions and (key == Enum.KeyCode.Up or key == Enum.KeyCode.Down) then
 			-- The text box moves the caret too, so it is put back
 			local cursor = box.CursorPosition
+			navigatingTo = cursor
 			popup.Move(if key == Enum.KeyCode.Up then -1 else 1)
 			task.defer(function()
 				box.CursorPosition = cursor
+			end)
+			task.delay(0.1, function()
+				-- In case the caret didn't move, so there was nothing to put back
+				if navigatingTo == cursor then
+					navigatingTo = nil
+				end
 			end)
 		elseif key == Enum.KeyCode.Escape then
 			closePopup()
@@ -535,13 +561,14 @@ return function(scope, options)
 		end
 	end)
 
-	local function setText(value: string)
+	scope:Add(text:observe(function(value)
+		-- Code given from outside, such as another script being opened
 		if box.Text ~= value then
 			closePopup()
+			expected[value] = true
 			box.Text = value
 		end
-	end
-	scope:Add(text:observe(setText))
+	end))
 	previousText = box.Text
 	paint()
 	layout()
@@ -550,7 +577,6 @@ return function(scope, options)
 	return {
 		Container = container,
 		Box = box,
-		SetText = setText,
 		--- Focuses the editor, keeping the caret where it was.
 		Focus = function()
 			local cursor = box.CursorPosition

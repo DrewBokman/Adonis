@@ -52,6 +52,8 @@ end
 local function endsExpression(token): boolean
 	if not token then
 		return false
+	elseif token.EndsType then
+		return true -- Such as the ? of string?, which ends an annotation rather than starting an expression
 	end
 	local kind, text = token.Kind, token.Text
 	return kind == "Name"
@@ -246,7 +248,15 @@ function Linter.lint(source: string, options: { IsGlobal: ((string) -> boolean)?
 	end
 
 	-- Skips a type annotation which starts at the index. Returns the index after it.
+	local skipTypeTokens
 	local function skipType(index)
+		local after = skipTypeTokens(index)
+		if after > index and tokens[after - 1] then
+			tokens[after - 1].EndsType = true
+		end
+		return after
+	end
+	skipTypeTokens = function(index)
 		while tokens[index] do
 			local token = tokens[index]
 			if token.Text == "(" then

@@ -332,8 +332,19 @@ function CodeAssist:CheckSyntax(source: string, owner: any)
 	end
 	local request = (self._checks[owner] or 0) + 1
 	self._checks[owner] = request
-	local ok, result = Server.invoke("CheckSyntax", source)
-	if self._checks[owner] ~= request or not ok or type(result) ~= "table" then
+	local ok, result
+	for _ = 1, 3 do
+		ok, result = Server.invoke("CheckSyntax", source)
+		-- The server limits how often a player's code is checked, which the console and editor share
+		if not (ok and type(result) == "table" and result.Throttled) then
+			break
+		end
+		task.wait(0.3)
+		if self._checks[owner] ~= request then
+			return nil
+		end
+	end
+	if self._checks[owner] ~= request or not ok or type(result) ~= "table" or result.Throttled then
 		return nil
 	end
 	local line, message = tonumber(result.Line), tostring(result.Message)

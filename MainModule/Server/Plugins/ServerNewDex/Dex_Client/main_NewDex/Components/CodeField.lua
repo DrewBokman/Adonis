@@ -64,6 +64,12 @@ return function(scope, options)
 	local charWidth = TextService:GetTextSize(string.rep("M", 40), Theme.Text.Body, Enum.Font.Code, Vector2.new(1e6, 1e6)).X
 		/ 40
 
+	-- The width of text up to a byte position, as characters can take several bytes
+	local function widthBefore(position: number): number
+		local before = string.sub(text:get(), 1, position - 1)
+		return (utf8.len(before) or #before) * charWidth
+	end
+
 	local function update()
 		local colors = {}
 		for _, kind in COLORS do
@@ -81,11 +87,12 @@ return function(scope, options)
 		for _, diagnostic in diagnostics:get() do
 			local start = math.clamp(diagnostic.Start, 1, length + 1)
 			local finish = math.clamp(diagnostic.Finish, start, math.max(start, length))
+			local x = widthBefore(start)
 			New(markScope, "Frame", {
 				BackgroundColor3 = Theme.color(SEVERITY_COLORS[diagnostic.Severity] or "Info"),
 				BackgroundTransparency = if diagnostic.Severity == "Info" then 0.5 else 0,
-				Position = UDim2.new(0, (start - 1) * charWidth, 1, -6),
-				Size = UDim2.fromOffset(math.max(charWidth, (finish - start + 1) * charWidth), 2),
+				Position = UDim2.new(0, x, 1, -6),
+				Size = UDim2.fromOffset(math.max(charWidth, widthBefore(finish + 1) - x), 2),
 				Parent = underlines,
 			})
 		end
@@ -118,7 +125,7 @@ return function(scope, options)
 			return
 		end
 		suggestions = result
-		local x = scroller.AbsolutePosition.X - scroller.CanvasPosition.X + (result.From - 1) * charWidth
+		local x = scroller.AbsolutePosition.X - scroller.CanvasPosition.X + widthBefore(result.From)
 		popup.Show(
 			result.Items,
 			Vector2.new(x, container.AbsolutePosition.Y + container.AbsoluteSize.Y + 2),
@@ -126,7 +133,16 @@ return function(scope, options)
 		)
 	end
 
-	local applying = false
+	-- Texts set by the field itself, which aren't treated as typing. The change is only seen after the text is set
+	-- when signals are deferred, so a flag set around it wouldn't do.
+	local expected = {}
+	local function setText(value: string)
+		if box.Text ~= value then
+			expected[value] = true
+			box.Text = value
+		end
+	end
+
 	accept = function(chosen)
 		local current = suggestions
 		local item = chosen or (popup and popup.Selected())
@@ -138,9 +154,7 @@ return function(scope, options)
 		local source = box.Text
 		local replacement = item.Insert or item.Label
 		local from = item.From or current.From
-		applying = true
-		box.Text = string.sub(source, 1, from - 1) .. replacement .. string.sub(source, cursor)
-		applying = false
+		setText(string.sub(source, 1, from - 1) .. replacement .. string.sub(source, cursor))
 		if not box:IsFocused() then
 			box:CaptureFocus()
 		end
@@ -157,7 +171,8 @@ return function(scope, options)
 		local old = previous
 		previous = line
 		text:set(line)
-		if applying then
+		if expected[line] then
+			expected[line] = nil
 			return
 		end
 		-- One character typed or erased, found by comparing the ends of the texts
@@ -184,7 +199,7 @@ return function(scope, options)
 		end
 		-- Keeps the caret in view
 		if box.CursorPosition > 0 and #box.Text > 0 then
-			local x = (box.CursorPosition - 1) * charWidth
+			local x = widthBefore(box.CursorPosition)
 			local left, width = scroller.CanvasPosition.X, scroller.AbsoluteWindowSize.X
 			if x < left then
 				scroller.CanvasPosition = Vector2.new(x, 0)
@@ -226,11 +241,7 @@ return function(scope, options)
 			local before = box.Text
 			task.defer(function()
 				-- The text box may type a tab first
-				if box.Text ~= before then
-					applying = true
-					box.Text = before
-					applying = false
-				end
+				setText(before)
 				accept()
 			end)
 		elseif
@@ -240,9 +251,7 @@ return function(scope, options)
 			task.defer(function()
 				local cursor = box.CursorPosition
 				if string.sub(box.Text, cursor - 1, cursor - 1) == " " then
-					applying = true
-					box.Text = string.sub(box.Text, 1, cursor - 2) .. string.sub(box.Text, cursor)
-					applying = false
+					setText(string.sub(box.Text, 1, cursor - 2) .. string.sub(box.Text, cursor))
 					box.CursorPosition = cursor - 1
 				end
 				suggest(true)

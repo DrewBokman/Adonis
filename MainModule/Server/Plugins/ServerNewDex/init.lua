@@ -78,6 +78,9 @@ return function(Vargs)
 	local MAX_SCRIPT_NAME = 60
 	local MAX_SCRIPT_SOURCE = 100000
 	local MAX_SAVED_SOURCE = 1000000 -- All of a player's scripts together, to stay within the size of their data
+	-- The scripts as JSON, which is how they're stored. Escapes can make that much longer than the scripts, and the
+	-- player's other data, such as warnings and notes, must still fit in the same 4 MB entry.
+	local MAX_SAVED_JSON = 1500000
 	local SYNTAX_CHECK_INTERVAL = 0.2 -- Seconds between a player's syntax checks
 
 	-- Returns the scripts a player saved, as an array of { Name, Source } within their data
@@ -98,6 +101,7 @@ return function(Vargs)
 		assert(name ~= "", "The name can't be empty.")
 		assert(#name <= MAX_SCRIPT_NAME, `The name can't be longer than {MAX_SCRIPT_NAME} characters.`)
 		assert(not string.find(name, "%c"), "The name can't contain control characters.")
+		assert(utf8.len(name), "The name contains characters that can't be saved.")
 		return name
 	end
 
@@ -330,6 +334,8 @@ return function(Vargs)
 			local name, source = checkScriptName(args[1]), args[2]
 			assert(type(source) == "string", "The script must be text.")
 			assert(#source <= MAX_SCRIPT_SOURCE, `Scripts can't be longer than {MAX_SCRIPT_SOURCE} characters.`)
+			-- Data stores refuse text that isn't valid UTF-8, which would stop all of the player's data from saving
+			assert(utf8.len(source), "The script contains characters that can't be saved.")
 
 			local list = savedScripts(realPlr)
 			local index = findScript(list, name)
@@ -340,10 +346,14 @@ return function(Vargs)
 				end
 			end
 			assert(total <= MAX_SAVED_SOURCE, "There isn't room for this script. Delete scripts you don't need.")
+			assert(index or #list < MAX_SCRIPTS, `You can't save more than {MAX_SCRIPTS} scripts.`)
+			local updated = table.clone(list)
+			updated[index or #updated + 1] = { Name = name, Source = source }
+			local encoded = game:GetService("HttpService"):JSONEncode(updated)
+			assert(#encoded <= MAX_SAVED_JSON, "There isn't room for this script. Delete scripts you don't need.")
 			if index then
 				list[index] = { Name = name, Source = source }
 			else
-				assert(#list < MAX_SCRIPTS, `You can't save more than {MAX_SCRIPTS} scripts.`)
 				table.insert(list, { Name = name, Source = source })
 			end
 			return true
@@ -373,7 +383,7 @@ return function(Vargs)
 			assert(type(source) == "string" and #source <= MAX_SCRIPT_SOURCE * 2, "Invalid code.")
 			local now = os.clock()
 			if Player.LastSyntaxCheck and now - Player.LastSyntaxCheck < SYNTAX_CHECK_INTERVAL then
-				return nil
+				return { Throttled = true }
 			end
 			Player.LastSyntaxCheck = now
 
@@ -381,8 +391,14 @@ return function(Vargs)
 			if compiled or type(problem) ~= "string" then
 				return nil
 			end
-			local line, message = string.match(problem, ":(%d+): ([^\n]+)")
-			return { Line = tonumber(line) or 1, Message = message or string.match(problem, "^[^\n]*") }
+			-- The error is raised within the compiler, so it starts with the compiler's own position, which is removed.
+			-- What remains is like [string "::Adonis::Loadstring::"]:5: '=' expected near 'x'
+			local cleaned = string.gsub(problem, "^.-LuaX:%d+: ", "", 1)
+			local line, message = string.match(cleaned, "%]:(%d+): ([^\n]+)")
+			if not line then
+				line, message = string.match(cleaned, ":(%d+): ([^\n]+)")
+			end
+			return { Line = tonumber(line) or 1, Message = message or string.match(cleaned, "^[^\n]*") }
 		end,
 
 		getserverloghistory = function(_Player: Player, _args, realPlr: Player)
