@@ -27,6 +27,9 @@ function Contexts.new(scope, options)
 	scope:Add(self.Server.Tree.Restarted:Connect(function()
 		self.Server.Selection:Set({})
 	end))
+	scope:Add(options.Access.Missing:Connect(function(instance)
+		self.Server.Selection:Remove(instance)
+	end))
 	-- Checks the scope rather than being cancelled by it, since a thread waiting for the server can't be
 	task.spawn(function()
 		while not scope:IsDestroyed() do
@@ -87,9 +90,14 @@ function Contexts:Switch(name: string)
 		return
 	end
 
+	local before = self.Server.Selection.Items:get()
 	task.spawn(function()
 		self.Server.Tree:Start()
 		self._started = true
+		local previous = self.Server.Selection.Items:get()
+		if previous ~= before and #previous > 0 then
+			return -- Something was selected while this was loading
+		end
 		local remotes = {}
 		for index = 1, math.min(#selected, 50) do
 			local remote = self.Server.Tree:Locate(selected[index])
@@ -97,7 +105,7 @@ function Contexts:Switch(name: string)
 				table.insert(remotes, remote)
 			end
 		end
-		if switch == self._switch and #remotes > 0 then
+		if switch == self._switch and #remotes > 0 and self.Server.Selection.Items:get() == previous then
 			self.Server.Selection:Set(remotes)
 			self.Server.Tree:Reveal(remotes[1])
 		end

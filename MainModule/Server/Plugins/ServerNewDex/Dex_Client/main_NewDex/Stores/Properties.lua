@@ -338,6 +338,14 @@ end
 ]]
 function Properties:Write(row, value)
 	task.spawn(function()
+		-- One at a time, since changing a part of a value depends on the previous change
+		while self._writing do
+			task.wait()
+		end
+		self._writing = true
+		if self._access.Update and #row.Path > 0 then
+			self._access:Update(row.Objects)
+		end
 		for _, object in row.Objects do
 			local ok, root = pcall(function()
 				if #row.Path == 0 then
@@ -366,6 +374,7 @@ function Properties:Write(row, value)
 				Server.invoke(if row.Attribute then "SetPropertyAttribute" else "SetProperty", object, row.Name, root)
 			end
 		end
+		self._writing = false
 		self:_written()
 	end)
 end

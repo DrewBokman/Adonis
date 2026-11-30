@@ -42,10 +42,10 @@ end
 
 -- { id, name, class name, has children, parent id, is enabled, the instance itself if the client has it }
 local function describe(session, instance: Instance)
-	local parent = instance.Parent
+	local name, parent = instance.Name, instance.Parent -- First, as this fails for inaccessible instances
 	return {
 		getId(session, instance),
-		instance.Name,
+		name,
 		instance.ClassName,
 		instance:FindFirstChildWhichIsA("Instance") ~= nil,
 		if parent then getId(session, parent) else 0,
@@ -66,14 +66,12 @@ local function describeChain(session, instance: Instance)
 end
 
 local function unwatch(session, id: number)
-	local connections = session.Watched[id]
-	if connections then
+	local disconnect = session.Watched[id]
+	if disconnect then
 		session.Watched[id] = nil
 		session.Dirty[id] = nil
 		session.WatchCount -= 1
-		for _, connection in connections do
-			connection:Disconnect()
-		end
+		disconnect()
 	end
 end
 
@@ -89,8 +87,19 @@ local function watch(session, id: number, instance: Instance)
 	local function watchName(child)
 		if count < NAME_LIMIT and not names[child] then
 			count += 1
-			names[child] = child:GetPropertyChangedSignal("Name"):Connect(changed)
-			connections[child] = names[child]
+			local hadChildren = child:FindFirstChildWhichIsA("Instance") ~= nil
+			local function checkChildren()
+				local hasChildren = child:FindFirstChildWhichIsA("Instance") ~= nil
+				if hasChildren ~= hadChildren then
+					hadChildren = hasChildren
+					changed()
+				end
+			end
+			names[child] = {
+				child:GetPropertyChangedSignal("Name"):Connect(changed),
+				child.ChildAdded:Connect(checkChildren),
+				child.ChildRemoved:Connect(checkChildren),
+			}
 		end
 	end
 	connections.Added = instance.ChildAdded:Connect(function(child)
@@ -99,8 +108,10 @@ local function watch(session, id: number, instance: Instance)
 	end)
 	connections.Removed = instance.ChildRemoved:Connect(function(child)
 		if names[child] then
-			names[child]:Disconnect()
-			names[child], connections[child] = nil, nil
+			for _, connection in names[child] do
+				connection:Disconnect()
+			end
+			names[child] = nil
 			count -= 1
 		end
 		changed()
@@ -109,7 +120,15 @@ local function watch(session, id: number, instance: Instance)
 		pcall(watchName, child)
 	end
 	session.WatchCount += 1
-	session.Watched[id] = connections
+	session.Watched[id] = function()
+		connections.Added:Disconnect()
+		connections.Removed:Disconnect()
+		for _, childConnections in names do
+			for _, connection in childConnections do
+				connection:Disconnect()
+			end
+		end
+	end
 end
 
 local function describeChildren(session, instance: Instance)
@@ -126,7 +145,10 @@ end
 -- Forgets instances that left the game, which the ids would otherwise keep from being collected
 local function sweep(session)
 	for id, instance in session.Instances do
-		if instance ~= game and not instance:IsDescendantOf(game) then
+		local ok, isPresent = pcall(function()
+			return instance == game or instance:IsDescendantOf(game)
+		end)
+		if not ok or not isPresent then
 			unwatch(session, id)
 			session.Instances[id] = nil
 			session.Ids[instance] = nil
@@ -152,7 +174,8 @@ function ServerContext.decode(player: Player, args): boolean
 		if type(value) == "table" and value.DexRef ~= nil then
 			local session = sessions[player]
 			local instance = session and session.Instances[value.DexRef]
-			args[index] = assert(instance, "This instance doesn't exist any more.")
+			local isPresent = instance and (instance == game or instance:IsDescendantOf(game))
+			args[index] = assert(isPresent and instance, "This instance doesn't exist any more.")
 			found = true
 		end
 	end
@@ -220,6 +243,12 @@ function Requests.locate(session, instance)
 	return describeChain(session, instance)
 end
 
+-- Describes an instance again, for example after it was moved
+function Requests.describe(session, id)
+	local instance = assert(session.Instances[id], "This instance doesn't exist any more.")
+	return describeChain(session, instance)
+end
+
 function Requests.search(session, query)
 	assert(type(query) == "string" and #query > 0 and #query <= 200, "Invalid search.")
 	query = string.lower(query)
@@ -237,7 +266,10 @@ function Requests.search(session, query)
 			return string.lower(instance.Name)
 		end)
 		if ok and string.find(name, query, 1, true) and instance:IsDescendantOf(game) then
-			table.insert(results, describeChain(session, instance))
+			local described, chain = pcall(describeChain, session, instance)
+			if described then
+				table.insert(results, chain)
+			end
 			if #results >= SEARCH_LIMIT then
 				break
 			end
@@ -256,7 +288,8 @@ function Requests.inspect(session, ids, names)
 	for index = 1, math.min(#ids, INSPECT_LIMIT) do
 		local instance = session.Instances[ids[index]]
 		local properties = instance and names[instance.ClassName]
-		if not instance or type(properties) ~= "table" then
+		-- Instances that are gone are left out, which tells the client so
+		if not instance or type(properties) ~= "table" or not (instance == game or instance:IsDescendantOf(game)) then
 			continue
 		end
 		local values, failed = {}, {}
@@ -268,15 +301,15 @@ function Requests.inspect(session, ids, names)
 			if not ok or type(value) == "function" or typeof(value) == "RBXScriptSignal" then
 				table.insert(failed, name)
 			elseif typeof(value) == "Instance" then
-				local described, description = pcall(describe, session, value)
-				values[name] = if described then { DexNode = description } else nil
+				local described, chain = pcall(describeChain, session, value)
+				values[name] = if described and #chain > 0 then { DexChain = chain } else nil
 			else
 				values[name] = value
 			end
 		end
 		table.insert(results, {
 			Id = ids[index],
-			Node = describe(session, instance),
+			Chain = describeChain(session, instance),
 			Values = values,
 			Failed = failed,
 			Attributes = instance:GetAttributes(),

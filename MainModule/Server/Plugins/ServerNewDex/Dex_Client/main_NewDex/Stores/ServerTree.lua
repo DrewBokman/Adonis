@@ -13,6 +13,7 @@ local State = require(script.Parent.Parent.Core.State)
 
 local UPDATE_INTERVAL = 0.1
 local SEARCH_DELAY = 0.3
+local SEARCH_POLLS = 10 -- Polls after which a search is repeated
 local EXPAND_LIMIT = 50 -- Instances opened at once at most, as each is a request
 
 local ServerTree = {}
@@ -149,12 +150,18 @@ function ServerTree:Start()
 	self._root = self._root or RemoteInstance.root(id)
 	self:_fetch(self._root)
 	self._update()
+	if self.Query:get() ~= "" and not self._found then
+		self:_runSearch()
+	end
 end
 
 --- Applies what changed since the last time. Starts over if the server forgot this tree. Yields.
 function ServerTree:Poll()
 	local ok, response = Server.request("changes")
-	if not ok or not self._root then
+	if not self._root then
+		self:Start() -- Failed before
+		return
+	elseif not ok then
 		return
 	elseif response.Root ~= self._root.Id then
 		self:_restart()
@@ -169,6 +176,11 @@ function ServerTree:Poll()
 	if #response.Changes > 0 then
 		self._update()
 	end
+
+	self._polls = (self._polls or 0) + 1
+	if self._found and self._settings.Explorer.AutoUpdateSearch and self._polls % SEARCH_POLLS == 0 then
+		self:_runSearch()
+	end
 end
 
 -- The ids are only valid within a session, so nothing that was known can be used after it ended
@@ -182,9 +194,6 @@ end
 function ServerTree:_restart()
 	self:_forget()
 	self:Start()
-	if self.Query:get() ~= "" then
-		self:_runSearch()
-	end
 end
 
 function ServerTree:_runSearch()
@@ -202,7 +211,12 @@ function ServerTree:_runSearch()
 			return
 		end
 		local ok, chains = Server.request("search", query)
-		if search ~= self._search or not ok or not chains then
+		if search ~= self._search then
+			return
+		elseif not ok or not chains then
+			self._found = {}
+			self.Searching:set(false)
+			self._update()
 			return
 		end
 		local found, included = {}, {}
@@ -270,7 +284,9 @@ function ServerTree:SetAllExpanded(instances, expanded: boolean)
 			local instance = table.remove(queue, 1)
 			local children = self._children[instance]
 			if not expanded then
-				self:SetExpanded(instance, false)
+				if self:IsExpanded(instance) then
+					self:SetExpanded(instance, false)
+				end
 			elseif instance.HasChildren then
 				count += 1
 				self._expanded[instance] = self:_fetch(instance) or nil
@@ -306,6 +322,14 @@ end
 function ServerTree:Locate(instance: Instance)
 	local ok, chain = Server.request("locate", instance)
 	return if ok then RemoteInstance.fromChain(chain) else nil
+end
+
+--- Finds out where an instance is now. Yields.
+function ServerTree:Relocate(instance)
+	local ok, chain = Server.request("describe", instance.Id)
+	if ok then
+		RemoteInstance.fromChain(chain)
+	end
 end
 
 --- Ends the search and scrolls to an instance.

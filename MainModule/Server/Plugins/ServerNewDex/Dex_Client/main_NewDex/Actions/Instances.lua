@@ -8,6 +8,8 @@ local Players = game:GetService("Players")
 local RemoteInstance = require(script.Parent.Parent.Stores.RemoteInstance)
 local Server = require(script.Parent.Parent.Stores.Server)
 
+local clipboard = { Count = 0 } -- There is one on the server, regardless of what it was filled from
+
 local Instances = {}
 Instances.__index = Instances
 
@@ -19,7 +21,6 @@ function Instances.new(selection, tree, settings, api, isServer: boolean?)
 		_tree = tree,
 		_settings = settings,
 		_api = api,
-		_copied = 0,
 	}, Instances)
 end
 
@@ -69,16 +70,16 @@ end
 
 --- Returns whether there is something to paste.
 function Instances:CanPaste(): boolean
-	return self._copied > 0
+	return clipboard.Count > 0
 end
 
 --- Replaces the clipboard. Players can't be copied.
 function Instances:Copy(instances: { Instance })
 	Server.invoke("ClearClipboard")
-	self._copied = 0
+	clipboard.Count = 0
 	for _, instance in instances do
 		if copy(instance) then
-			self._copied += 1
+			clipboard.Count += 1
 		end
 	end
 end
@@ -99,11 +100,11 @@ end
 --- Copies instances and deletes them, except for those that couldn't be copied.
 function Instances:Cut(instances: { Instance })
 	Server.invoke("ClearClipboard")
-	self._copied = 0
+	clipboard.Count = 0
 	local cut = {}
 	for _, instance in instances do
 		if copy(instance) then
-			self._copied += 1
+			clipboard.Count += 1
 			table.insert(cut, instance)
 		end
 	end
@@ -129,7 +130,7 @@ end
 function Instances:Duplicate(instances: { Instance })
 	local clones = {}
 	for _, instance in instances do
-		if not isPlayer(instance) then
+		if not isPlayer(instance) and instance.Parent then
 			local ok, clone = Server.invoke("Duplicate", instance, instance.Parent)
 			if ok and clone then
 				table.insert(clones, clone)
@@ -155,6 +156,9 @@ function Instances:Move(instances: { Instance }, parent: Instance)
 		end
 	end
 	if instances[1] then
+		if self._isServer then
+			self._tree:Relocate(instances[1])
+		end
 		self._tree:Reveal(instances[1])
 	end
 end

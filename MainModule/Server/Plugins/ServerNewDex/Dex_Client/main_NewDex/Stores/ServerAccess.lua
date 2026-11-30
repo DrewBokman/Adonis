@@ -7,7 +7,8 @@ local Server = require(script.Parent.Server)
 local RemoteInstance = require(script.Parent.RemoteInstance)
 local Signal = require(script.Parent.Parent.Core.Signal)
 
-local LIMIT = 50
+local LIMIT = 50 -- Instances per request
+local FETCH_LIMIT = 500 -- Instances fetched when they are selected
 
 local ServerAccess = {}
 ServerAccess.__index = ServerAccess
@@ -19,6 +20,8 @@ end
 --- Creates the access for the classes in the given API.
 function ServerAccess.new(api)
 	local self = setmetatable({ _api = api, _names = {}, _items = {}, _version = 0 }, ServerAccess)
+	--- Fired with instances that were found not to exist any more.
+	self.Missing = Signal.new()
 
 	-- Properties calls these without self, as it does with ClientAccess
 	self.prepare = function(items, callback)
@@ -90,13 +93,13 @@ local function apply(self, result)
 		failed[name] = true
 	end
 	for name, value in result.Values do
-		if type(value) == "table" and value.DexNode then
-			result.Values[name] = RemoteInstance.from(value.DexNode)
+		if type(value) == "table" and value.DexChain then
+			result.Values[name] = RemoteInstance.fromChain(value.DexChain)
 		end
 	end
 	local data = { Values = result.Values, Failed = failed, Attributes = result.Attributes, Tags = result.Tags }
 	object.Data = data
-	RemoteInstance.from(result.Node)
+	RemoteInstance.fromChain(result.Chain)
 
 	if old then
 		local changed = self:_changed(object)
@@ -119,10 +122,11 @@ local function apply(self, result)
 end
 
 -- Fetches the values of instances. Returns whether that succeeded.
-function ServerAccess:_fetch(items): boolean
+function ServerAccess:_fetch(items, first: number?): boolean
+	local from = first or 1
 	local ids, names = {}, {}
-	for index = 1, math.min(#items, LIMIT) do
-		ids[index] = items[index].Id
+	for index = from, math.min(#items, from + LIMIT - 1) do
+		table.insert(ids, items[index].Id)
 		names[items[index].ClassName] = self:_namesOf(items[index].ClassName)
 	end
 	if #ids == 0 then
@@ -132,8 +136,16 @@ function ServerAccess:_fetch(items): boolean
 	if not ok then
 		return false
 	end
+	local received = {}
 	for _, result in results do
+		received[result.Id] = true
 		apply(self, result)
+	end
+	for _, id in ids do
+		local object = RemoteInstance.byId(id)
+		if object and not received[id] then
+			self.Missing:Fire(object)
+		end
 	end
 	return true
 end
@@ -143,11 +155,20 @@ function ServerAccess:_prepare(items, callback)
 	local version = self._version
 	self._items = items
 	task.spawn(function()
-		self:_fetch(items)
+		for first = 1, math.min(#items, FETCH_LIMIT), LIMIT do
+			self:_fetch(items, first)
+		end
 		if version == self._version then
 			callback()
 		end
 	end)
+end
+
+--- Fetches the current values of instances, for changing only a part of them. Yields.
+function ServerAccess:Update(objects)
+	for first = 1, math.min(#objects, FETCH_LIMIT), LIMIT do
+		self:_fetch(objects, first)
+	end
 end
 
 --- Fetches the values of the selected instances again.

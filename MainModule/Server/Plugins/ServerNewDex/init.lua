@@ -58,8 +58,8 @@ return function(Vargs)
 
 		-- Broadcast to all authorized Dex clients (not just those viewing server console)
 		if ServerNewDex.LogEvent then
-			for player, _ in pairs(ServerNewDex.Authorized) do
-				if player and player.Parent then
+			for player, data in pairs(ServerNewDex.Authorized) do
+				if player and player.Parent and not data.Revoked then
 					ServerNewDex.LogEvent:FireClient(player, logEntry)
 				end
 			end
@@ -298,6 +298,14 @@ return function(Vargs)
 					return Anti.Detected(Plr, "kick", "Unauthorized to use the dex event")
 				end
 
+				-- Whoever was demoted since being given Dex may not use it any more
+				-- They stay known, because being unknown here gets players kicked while their Dex may still be open
+				if pData.Revoked or Admin.GetLevel(Plr) < pData.Level then
+					pData.Revoked = true
+					ServerContext.remove(Plr)
+					error("You do not have permission to use Dex any more.")
+				end
+
 				local args = { ... }
 
 				local Action = string.lower(assert(Action, "Method argument missing!"))
@@ -332,12 +340,19 @@ return function(Vargs)
 		end
 	end
 
+	-- Lets a player use Dex's remotes for as long as they aren't demoted, and starts over if they already could
+	function ServerNewDex.Authorize(ply)
+		ServerContext.remove(ply)
+		ServerNewDex.Authorized[ply] = {
+			Clipboard = {},
+			Level = Admin.GetLevel(ply),
+		} --// double as per-player explorer-related data
+	end
+
 	-- Function used to give Dex to a player.
 	function ServerNewDex.GiveDexToPlayer(ply)
 		if ply then
-			ServerNewDex.Authorized[ply] = {
-				Clipboard = {},
-			} --// double as per-player explorer-related data
+			ServerNewDex.Authorize(ply)
 
 			if not ServerNewDex.Event then
 				ServerNewDex.MakeEvent()
@@ -353,9 +368,7 @@ return function(Vargs)
 		Description = "Lets you explore the game using new Dex [Credits to LorekeeperZinnia]",
 		AdminLevel = 300,
 		Function = function(plr, args)
-			ServerNewDex.Authorized[plr] = {
-				Clipboard = {},
-			} --// double as per-player explorer-related data
+			ServerNewDex.Authorize(plr)
 
 			if not ServerNewDex.Event then
 				ServerNewDex.MakeEvent()
