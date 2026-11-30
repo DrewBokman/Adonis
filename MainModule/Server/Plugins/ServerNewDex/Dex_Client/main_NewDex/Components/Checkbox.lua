@@ -3,6 +3,7 @@
 ]]
 
 local Corner = require(script.Parent.Corner)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local State = require(script.Parent.Parent.Core.State)
 local Theme = require(script.Parent.Parent.Theme)
@@ -12,6 +13,7 @@ return function(scope, options): TextButton
 	local value, disabled = options.Value, options.Disabled or State.value(false)
 	local dependencies = { value, disabled, Theme.Mode }
 
+	local scale
 	local props = {
 		BackgroundTransparency = 0,
 		BackgroundColor3 = State.computed(scope, dependencies, function(checked, isDisabled)
@@ -31,6 +33,7 @@ return function(scope, options): TextButton
 			Activated = function()
 				if not disabled:get() then
 					options.OnToggled(not value:get())
+					Motion.popIn(scale, 0.7)
 				end
 			end,
 		},
@@ -41,5 +44,6 @@ return function(scope, options): TextButton
 
 	local button = New(scope, "TextButton", props)
 	Corner(scope, button, "Small", "Border")
+	scale = New(scope, "UIScale", { Parent = button })
 	return button
 end

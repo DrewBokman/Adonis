@@ -12,7 +12,6 @@ local Theme = {
 	Text = { Small = 13, Body = 14, Title = 15, Display = 28 },
 	Radius = { Small = UDim.new(0, 4), Medium = UDim.new(0, 6), Large = UDim.new(0, 10), Full = UDim.new(1, 0) },
 	Control = 24, -- Height of buttons and fields
-	Motion = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 }
 
 local colors = {}

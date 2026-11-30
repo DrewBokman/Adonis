@@ -6,6 +6,7 @@ local Corner = require(script.Parent.Parent.Parent.Components.Corner)
 local Icon = require(script.Parent.Parent.Parent.Components.Icon)
 local Input = require(script.Parent.Parent.Parent.Core.Input)
 local Label = require(script.Parent.Parent.Parent.Components.Label)
+local Motion = require(script.Parent.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Parent.Core.New)
 local State = require(script.Parent.Parent.Parent.Core.State)
 local Theme = require(script.Parent.Parent.Parent.Theme)
@@ -22,6 +23,7 @@ return function(scope, item, container, context)
 	local hovered = State.value(false)
 	local lastClick, lastInstance = 0, nil
 	local listening = scope:Child()
+	local shownKey = nil -- What the row showed last
 	local editing = nil -- The instance being renamed in this row
 
 	local row = New(scope, "TextButton", {
@@ -67,7 +69,13 @@ return function(scope, item, container, context)
 		local instance = data.Instance
 		local hasChildren = tree:HasChildren(instance)
 		arrow.Visible = hasChildren
-		arrow.Rotation = if data.Expanded then 90 else 0
+		local rotation = if data.Expanded then 90 else 0
+		if shownKey == data.Instance and arrow.Rotation ~= rotation then
+			Motion.to(arrow, Motion.Normal, { Rotation = rotation })
+		elseif shownKey ~= data.Instance then
+			Motion.set(arrow, { Rotation = rotation }) -- Reused for something else, which isn't an action of the user
+		end
+		shownKey = data.Instance
 		name.Text = instance.Name
 
 		Icon.setClass(icon, instance.ClassName, tree:IsDisabled(instance))

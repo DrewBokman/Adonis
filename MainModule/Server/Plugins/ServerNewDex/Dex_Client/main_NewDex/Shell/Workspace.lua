@@ -6,6 +6,7 @@ local Corner = require(script.Parent.Parent.Components.Corner)
 local Input = require(script.Parent.Parent.Core.Input)
 local Interaction = require(script.Parent.Parent.Components.Interaction)
 local Label = require(script.Parent.Parent.Components.Label)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local State = require(script.Parent.Parent.Core.State)
 local Theme = require(script.Parent.Parent.Theme)
@@ -70,7 +71,7 @@ function Workspace:_createTab(name)
 	side.Tab = tab
 	scope:Add(side.Hidden:observe(function(hidden)
 		tab.Text = if hidden == isLeft then "›" else "‹"
-		self:_layout()
+		self:_layout(true)
 	end))
 end
 
@@ -83,7 +84,19 @@ function Workspace:_limit(side): number
 	return math.max(MIN_WIDTH, math.min(side.Width, self:_screen().X * 0.6))
 end
 
-function Workspace:_layout()
+-- Moves an object, over time if it's the result of an action rather than of dragging
+local function place(object, animate, properties, onDone)
+	if animate then
+		Motion.to(object, Motion.Slow, properties, onDone)
+	else
+		Motion.set(object, properties)
+		if onDone then
+			onDone()
+		end
+	end
+end
+
+function Workspace:_layout(animate: boolean?)
 	local screen = self:_screen()
 	for name, side in self._sides do
 		if not side.Tab then
@@ -92,6 +105,7 @@ function Workspace:_layout()
 		local isLeft, hidden = name == "Left", side.Hidden:get()
 		local width = self:_limit(side)
 		local x = if isLeft then 0 else screen.X - width
+		local shownX = if not hidden then x elseif isLeft then -width else screen.X
 
 		local total = 0
 		for _, window in side.Windows do
@@ -102,17 +116,29 @@ function Workspace:_layout()
 			local height = if index == #side.Windows
 				then screen.Y - y
 				else math.round(screen.Y * window.Weight / total)
-			window.Frame.Position = UDim2.fromOffset(x, y)
-			window.Frame.Size = UDim2.fromOffset(width, height)
-			window.Frame.ZIndex = 2
-			window.Frame.Visible = not hidden
+			local frame = window.Frame
+			frame.ZIndex = 2
+			if not hidden then
+				frame.Visible = true
+			end
+			place(frame, animate, {
+				Position = UDim2.fromOffset(shownX, y),
+				Size = UDim2.fromOffset(width, height),
+			}, function()
+				if hidden then
+					frame.Visible = false
+				end
+			end)
+			window.Area = { Y = y, Height = height }
 			y += height
 		end
 
 		local edge = if hidden then 0 else width
 		side.Tab.Visible = #side.Windows > 0
 		side.Tab.AnchorPoint = Vector2.new(if isLeft then 0 else 1, 0.5)
-		side.Tab.Position = UDim2.new(if isLeft then 0 else 1, if isLeft then edge else -edge, 0.5, 0)
+		place(side.Tab, animate, {
+			Position = UDim2.new(if isLeft then 0 else 1, if isLeft then edge else -edge, 0.5, 0),
+		})
 		self:_placeGrips(side, isLeft, x, width)
 	end
 end
@@ -136,7 +162,7 @@ function Workspace:_placeGrips(side, isLeft, x, width)
 		for index = 1, count - 1 do
 			side.Splits[index] = self:_grip(side.Grips, function()
 				local above, below = side.Windows[index], side.Windows[index + 1]
-				local top, bottom = above.Frame.AbsoluteSize.Y, below.Frame.AbsoluteSize.Y
+				local top, bottom = above.Area.Height, below.Area.Height
 				local weight = above.Weight + below.Weight
 				return function(delta)
 					local height = math.clamp(top + delta.Y, MIN_HEIGHT, math.max(MIN_HEIGHT, top + bottom - MIN_HEIGHT))
@@ -155,9 +181,9 @@ function Workspace:_placeGrips(side, isLeft, x, width)
 	side.Edge.Position = UDim2.fromOffset(if isLeft then width - GRIP / 2 else x - GRIP / 2, 0)
 	side.Edge.Size = UDim2.new(0, GRIP, 1, 0)
 	for index, grip in side.Splits do
-		local frame = side.Windows[index].Frame
+		local area = side.Windows[index].Area
 		grip.Visible = visible
-		grip.Position = UDim2.fromOffset(x, frame.Position.Y.Offset + frame.Size.Y.Offset - GRIP / 2)
+		grip.Position = UDim2.fromOffset(x, area.Y + area.Height - GRIP / 2)
 		grip.Size = UDim2.fromOffset(width, GRIP)
 	end
 end
@@ -214,20 +240,26 @@ function Workspace:_dock(window, name, index: number?)
 	window.Docked:set(name)
 	window.Home = name
 	table.insert(side.Windows, math.min(index or #side.Windows + 1, #side.Windows + 1), window)
-	self:_layout()
+	Motion.set(window.Scale, { Scale = 1 })
+	self:_layout(true)
 end
 
-function Workspace:_float(window, position: Vector2)
+function Workspace:_float(window, position: Vector2, animate: boolean?)
+	local wasDocked = window.Docked:get() ~= nil
 	self:_undock(window)
 	local size, screen = window.FloatSize, self:_screen()
-	window.Frame.Size = UDim2.fromOffset(size.X, size.Y)
-	window.Frame.Position = UDim2.fromOffset(
-		math.clamp(position.X, 60 - size.X, math.max(0, screen.X - 60)),
-		math.clamp(position.Y, 0, math.max(0, screen.Y - TITLE_HEIGHT))
-	)
+	place(window.Frame, animate, {
+		Size = UDim2.fromOffset(size.X, size.Y),
+		Position = UDim2.fromOffset(
+			math.clamp(position.X, 60 - size.X, math.max(0, screen.X - 60)),
+			math.clamp(position.Y, 0, math.max(0, screen.Y - TITLE_HEIGHT))
+		),
+	})
 	window.Frame.Visible = true
 	self:_focus(window)
-	self:_layout()
+	if wasDocked then
+		self:_layout(true) -- The others take its place
+	end
 end
 
 function Workspace:_focus(window)
@@ -258,10 +290,13 @@ function Workspace:_dropTarget(position)
 end
 
 function Workspace:_drag(window, input)
+	if not window.Open:get() then
+		return -- It's still disappearing
+	end
 	local start = window.Frame.AbsolutePosition
 	local moved = false
 	Input.drag(self._scope, input, function(position, delta)
-		if not moved and delta.Magnitude < 6 then
+		if not window.Open:get() or (not moved and delta.Magnitude < 6) then
 			return
 		end
 		if not moved and window.Docked:get() then
@@ -273,15 +308,15 @@ function Workspace:_drag(window, input)
 		self:_float(window, start + Vector2.new(delta.X, delta.Y))
 
 		local name, _, targetPosition, targetSize = self:_dropTarget(position)
-		self._preview.Visible = name ~= nil
 		if name then
-			self._preview.Position = targetPosition
-			self._preview.Size = targetSize
+			-- Appears in place, but moves between places
+			place(self._preview, self._preview.Visible, { Position = targetPosition, Size = targetSize })
 		end
+		self._preview.Visible = name ~= nil
 	end, function(position)
 		self._preview.Visible = false
 		local name, index = self:_dropTarget(position)
-		if moved and name then
+		if moved and name and window.Open:get() then
 			self:_dock(window, name, index)
 			self._sides[name].Hidden:set(false)
 		end
@@ -315,6 +350,7 @@ function Workspace:AddWindow(options)
 			end,
 		},
 	})
+	window.Scale = New(scope, "UIScale", { Parent = window.Frame })
 	local corner = New(scope, "UICorner", { Parent = window.Frame })
 	New(scope, "UIStroke", { Color = Theme.color("Border"), Parent = window.Frame })
 
@@ -356,8 +392,10 @@ function Workspace:AddWindow(options)
 		window.Open:set(false)
 	end)
 	local dockButton = titleButton("", -51, function()
-		if window.Docked:get() then
-			self:_float(window, (self:_screen() - window.FloatSize) / 2)
+		if not window.Open:get() then
+			return -- It's still disappearing
+		elseif window.Docked:get() then
+			self:_float(window, (self:_screen() - window.FloatSize) / 2, true)
 		else
 			self:_dock(window, window.Home or "Right")
 		end
@@ -405,18 +443,39 @@ function Workspace:AddWindow(options)
 		dockButton.Text = if side then "‹›" else "»"
 	end))
 	scope:Add(window.Open:onChange(function(open)
+		Motion.stop(window.Frame)
 		if open and window.Home and not window.WasFloating then
+			-- Slides in from its edge
+			local side = self._sides[window.Home]
+			local width = self:_limit(side)
+			window.Frame.Size = UDim2.fromOffset(width, self:_screen().Y / (#side.Windows + 1))
+			window.Frame.Position = UDim2.fromOffset(
+				if window.Home == "Left" then -width else self:_screen().X,
+				self:_screen().Y * #side.Windows / (#side.Windows + 1)
+			)
 			self:_dock(window, window.Home)
 			self._sides[window.Home].Hidden:set(false)
 		elseif open then
 			local position = window.LastPosition or (self:_screen() - window.FloatSize) / 2
 			self:_float(window, position)
+			Motion.popIn(window.Scale)
 		else
 			window.WasFloating = window.Docked:get() == nil
 			window.LastPosition = window.Frame.AbsolutePosition
 			self:_undock(window)
-			window.Frame.Visible = false
-			self:_layout()
+			local frame = window.Frame
+			local function hide()
+				frame.Visible = false
+				window.Scale.Scale = 1
+			end
+			if window.WasFloating then
+				Motion.to(window.Scale, Motion.Fast, { Scale = 0.94 }, hide)
+			else
+				local isLeft = window.Home == "Left"
+				local x = if isLeft then -frame.AbsoluteSize.X else self:_screen().X
+				place(frame, true, { Position = UDim2.fromOffset(x, frame.Position.Y.Offset) }, hide)
+			end
+			self:_layout(true)
 		end
 	end))
 

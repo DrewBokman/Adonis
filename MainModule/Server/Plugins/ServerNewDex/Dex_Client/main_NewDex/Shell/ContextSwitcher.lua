@@ -3,6 +3,7 @@
 ]]
 
 local Label = require(script.Parent.Parent.Components.Label)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local SegmentedControl = require(script.Parent.Parent.Components.SegmentedControl)
 local Theme = require(script.Parent.Parent.Theme)
@@ -30,11 +31,13 @@ return function(scope, content: Frame, options)
 	end
 
 	local body = New(scope, "Frame", {
+		ClipsDescendants = true,
 		Position = UDim2.fromOffset(0, top),
 		Size = UDim2.new(1, 0, 1, -top),
 		Parent = content,
 	})
 	local current
+	local hasShown = false
 	scope:Add(options.Context:observe(function(name)
 		if current then
 			current:Destroy()
@@ -43,6 +46,12 @@ return function(scope, content: Frame, options)
 		-- A frame of its own, so that everything the app adds is removed along with it
 		local frame = New(current, "Frame", { Size = UDim2.fromScale(1, 1), Parent = body })
 		options.Build(current, frame, name)
+		if hasShown then
+			-- Comes from the side of the choice that was selected
+			Motion.set(frame, { Position = UDim2.fromOffset(if name == "Server" then 24 else -24, 0) })
+			Motion.to(frame, Motion.Normal, { Position = UDim2.new() })
+		end
+		hasShown = true
 		if not options.OnSelected and name == "Server" then
 			Label(current, {
 				Position = UDim2.new(0, 8, 1, -20),

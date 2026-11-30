@@ -6,6 +6,7 @@ local Button = require(script.Parent.Button)
 local Corner = require(script.Parent.Corner)
 local Label = require(script.Parent.Label)
 local Menu = require(script.Parent.Menu)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local State = require(script.Parent.Parent.Core.State)
 local TextField = require(script.Parent.TextField)
@@ -14,7 +15,7 @@ local Theme = require(script.Parent.Parent.Theme)
 local WIDTH = 300
 
 --[[
-	Options: Title, Message, SubmitText, Fields and OnSubmit(values).
+	Options: Title, Message, Code (shown in full), SubmitText, Fields and OnSubmit(values).
 	A field is { Key, Label, Placeholder?, Default?, Choices? }. OnSubmit may return an error message, which
 	is shown instead of closing. Without OnSubmit the dialog only has a close button.
 ]]
@@ -24,7 +25,7 @@ return function(parentScope, overlay: ScreenGui, options)
 
 	local blocker = New(scope, "TextButton", {
 		BackgroundColor3 = Color3.new(),
-		BackgroundTransparency = 0.5,
+		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
 		Parent = overlay,
 	})
@@ -47,6 +48,21 @@ return function(parentScope, overlay: ScreenGui, options)
 		}),
 	})
 	Corner(scope, panel, "Large", "Border")
+	local scale = New(scope, "UIScale", { Parent = panel })
+	Motion.to(blocker, Motion.Normal, { BackgroundTransparency = 0.5 })
+	Motion.popIn(scale)
+
+	local closing = false
+	local function close()
+		if closing then
+			return
+		end
+		closing = true
+		Motion.to(scale, Motion.Fast, { Scale = 0.96 })
+		Motion.to(blocker, Motion.Fast, { BackgroundTransparency = 1 }, function()
+			scope:Destroy()
+		end)
+	end
 
 	local order = 0
 	local function add(component, props)
@@ -77,12 +93,40 @@ return function(parentScope, overlay: ScreenGui, options)
 		wrapped(options.Message, "TextMuted", true)
 	end
 
+	if options.Code then
+		local area = add(function(_, props)
+			return New(scope, "ScrollingFrame", props)
+		end, {
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = Theme.color("Field"),
+			BackgroundTransparency = 0,
+			ScrollBarImageColor3 = Theme.color("Border"),
+			ScrollBarThickness = 6,
+			Size = UDim2.new(1, 0, 0, 120),
+		})
+		Label(scope, {
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Font = Enum.Font.Code,
+			Position = UDim2.fromOffset(8, 6),
+			Size = UDim2.new(1, -20, 0, 0),
+			Text = options.Code,
+			TextColor3 = Theme.color("Text"),
+			TextTruncate = Enum.TextTruncate.None,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			Parent = area,
+		})
+	end
+
 	local function submit()
+		if closing then
+			return -- Pressed again while it disappears
+		end
 		local message = options.OnSubmit(values)
 		if message then
 			failure:set(message)
 		else
-			scope:Destroy()
+			close()
 		end
 	end
 
@@ -163,9 +207,7 @@ return function(parentScope, overlay: ScreenGui, options)
 	})
 	Button(scope, {
 		Props = { LayoutOrder = 1, Parent = footer, Text = options.OnSubmit and "Cancel" or "Close" },
-		OnActivated = function()
-			scope:Destroy()
-		end,
+		OnActivated = close,
 	})
 	if options.OnSubmit then
 		Button(scope, {

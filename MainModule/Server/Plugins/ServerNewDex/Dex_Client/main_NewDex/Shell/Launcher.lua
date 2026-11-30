@@ -6,6 +6,7 @@ local Corner = require(script.Parent.Parent.Components.Corner)
 local Input = require(script.Parent.Parent.Core.Input)
 local Interaction = require(script.Parent.Parent.Components.Interaction)
 local Label = require(script.Parent.Parent.Components.Label)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local State = require(script.Parent.Parent.Core.State)
 local Theme = require(script.Parent.Parent.Theme)
@@ -44,7 +45,7 @@ return function(scope, gui: ScreenGui, options)
 		BackgroundTransparency = 0,
 		Position = UDim2.new(0.5, 0, 0, 42),
 		Size = UDim2.fromOffset(WIDTH, 0),
-		Visible = open,
+		Visible = false,
 		Parent = gui,
 	}, {
 		New(scope, "UIListLayout"),
@@ -56,6 +57,21 @@ return function(scope, gui: ScreenGui, options)
 		}),
 	})
 	Corner(scope, panel, "Large", "Border")
+	local scale = New(scope, "UIScale", { Parent = panel })
+	local shown, hidden = UDim2.new(0.5, 0, 0, 42), UDim2.new(0.5, 0, 0, 34)
+	scope:Add(open:onChange(function(isOpen)
+		if isOpen then
+			panel.Visible = true
+			Motion.set(panel, { Position = hidden })
+			Motion.to(panel, Motion.Normal, { Position = shown })
+			Motion.popIn(scale)
+		else
+			Motion.to(scale, Motion.Fast, { Scale = 0.96 })
+			Motion.to(panel, Motion.Fast, { Position = hidden }, function()
+				panel.Visible = false
+			end)
+		end
+	end))
 
 	local order = 0
 	local function row(text, detail, color, onActivated)
@@ -105,6 +121,12 @@ return function(scope, gui: ScreenGui, options)
 	})
 	row("Theme", Theme.Mode, "Text", function()
 		Theme.Mode:set(if Theme.Mode:get() == "Dark" then "Light" else "Dark")
+	end)
+	local motionText = State.computed(scope, { Motion.Enabled }, function(enabled)
+		return if enabled then "On" else "Off"
+	end)
+	row("Animations", motionText, "Text", function()
+		Motion.Enabled:set(not Motion.Enabled:get())
 	end)
 	row("Unload Dex", "", "Danger", options.OnUnload)
 

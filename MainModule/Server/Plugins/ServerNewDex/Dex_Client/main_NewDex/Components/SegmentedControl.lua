@@ -3,6 +3,7 @@
 ]]
 
 local Corner = require(script.Parent.Corner)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local State = require(script.Parent.Parent.Core.State)
 local Theme = require(script.Parent.Parent.Theme)
@@ -19,20 +20,32 @@ return function(scope, options): Frame
 	Corner(scope, container, "Medium", "BorderSubtle")
 
 	local width = 1 / #options.Choices
+	local function thumbPosition(choice)
+		return UDim2.new(width * ((table.find(options.Choices, choice) or 1) - 1), 2, 0, 2)
+	end
+	local thumb = New(scope, "Frame", {
+		BackgroundColor3 = Theme.color("Accent"),
+		BackgroundTransparency = 0,
+		Position = thumbPosition(options.Value:get()),
+		Size = UDim2.new(width, -4, 1, -4),
+		Parent = container,
+	})
+	Corner(scope, thumb, "Small")
+	scope:Add(options.Value:onChange(function(choice)
+		Motion.to(thumb, Motion.Normal, { Position = thumbPosition(choice) })
+	end))
+
 	for index, choice in options.Choices do
-		local button = New(scope, "TextButton", {
-			BackgroundColor3 = Theme.color("Accent"),
-			BackgroundTransparency = State.computed(scope, { options.Value }, function(value)
-				return if value == choice then 0 else 1
-			end),
+		New(scope, "TextButton", {
 			Font = Theme.FontBold,
-			Position = UDim2.new(width * (index - 1), 2, 0, 2),
-			Size = UDim2.new(width, -4, 1, -4),
+			Position = UDim2.fromScale(width * (index - 1), 0),
+			Size = UDim2.fromScale(width, 1),
 			Text = choice,
 			TextColor3 = State.computed(scope, { options.Value, Theme.Mode }, function(value)
 				return Theme.color(if value == choice then "OnAccent" else "TextMuted"):get()
 			end),
 			TextSize = Theme.Text.Small,
+			ZIndex = 2,
 			Parent = container,
 			On = {
 				Activated = function()
@@ -40,7 +53,6 @@ return function(scope, options): Frame
 				end,
 			},
 		})
-		Corner(scope, button, "Small")
 	end
 	return container
 end

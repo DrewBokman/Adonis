@@ -3,6 +3,7 @@
 ]]
 
 local Input = require(script.Parent.Parent.Core.Input)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local State = require(script.Parent.Parent.Core.State)
 local Theme = require(script.Parent.Parent.Theme)
 
@@ -17,12 +18,27 @@ return function(scope, button: GuiButton, options)
 	local hover = Theme.color(options.Hover or "Hover")
 	local press = Theme.color(options.Press or "Press")
 
-	local function update()
+	local function goal()
 		local color = (pressed:get() and press) or (hovered:get() and hover) or base
-		button.BackgroundTransparency = color and 0 or 1
-		if color then
-			button.BackgroundColor3 = color:get()
+		return color and color:get()
+	end
+	local function animate()
+		local color = goal()
+		if not color then
+			Motion.to(button, Motion.Fast, { BackgroundTransparency = 1 }, nil, "Background")
+			return
 		end
+		if button.BackgroundTransparency >= 1 then
+			button.BackgroundColor3 = color -- Fades in as this color, rather than from the previous one
+		end
+		Motion.to(button, Motion.Fast, { BackgroundColor3 = color, BackgroundTransparency = 0 }, nil, "Background")
+	end
+	local function show()
+		local color = goal()
+		Motion.set(button, {
+			BackgroundColor3 = color or hover:get(),
+			BackgroundTransparency = if color then 0 else 1,
+		}, "Background")
 	end
 
 	scope:Connect(button.InputBegan, function(input)
@@ -40,9 +56,9 @@ return function(scope, button: GuiButton, options)
 			pressed:set(false)
 		end
 	end)
-	scope:Add(hovered:onChange(update))
-	scope:Add(pressed:onChange(update))
-	scope:Add(Theme.Mode:observe(update))
+	scope:Add(hovered:onChange(animate))
+	scope:Add(pressed:onChange(animate))
+	scope:Add(Theme.Mode:observe(show))
 
 	return hovered
 end

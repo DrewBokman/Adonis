@@ -7,6 +7,7 @@ local Corner = require(script.Parent.Parent.Parent.Components.Corner)
 local Icon = require(script.Parent.Parent.Parent.Components.Icon)
 local Interaction = require(script.Parent.Parent.Parent.Components.Interaction)
 local Label = require(script.Parent.Parent.Parent.Components.Label)
+local Motion = require(script.Parent.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Parent.Core.New)
 local PropertyTypes = require(script.Parent.Parent.Parent.Stores.PropertyTypes)
 local State = require(script.Parent.Parent.Parent.Core.State)
@@ -23,6 +24,7 @@ local EDITOR_TYPES = { NumberSequence = true, ColorSequence = true }
 return function(scope, item, container, context)
 	local properties = context.Properties
 	local listening = scope:Child()
+	local shownKey = nil -- What the row showed last
 	local checked, checkDisabled = State.value(false), State.value(false)
 	local shownText = ""
 
@@ -189,7 +191,13 @@ return function(scope, item, container, context)
 		name.Visible = not isAction
 		value.Visible = isProperty or kind == "Tag" or kind == "Sound"
 		arrow.Visible = isCategory or (isProperty and row.Expandable == true)
-		arrow.Rotation = if row.Expanded then 90 else 0
+		local rotation = if row.Expanded then 90 else 0
+		if shownKey == row.Key and arrow.Rotation ~= rotation then
+			Motion.to(arrow, Motion.Normal, { Rotation = rotation })
+		elseif shownKey ~= row.Key then
+			Motion.set(arrow, { Rotation = rotation }) -- Reused for something else, which isn't an action of the user
+		end
+		shownKey = row.Key
 
 		local left = (row.Depth or 0) * INDENT
 		arrow.Position = UDim2.new(0, left + 2, 0.5, 0)

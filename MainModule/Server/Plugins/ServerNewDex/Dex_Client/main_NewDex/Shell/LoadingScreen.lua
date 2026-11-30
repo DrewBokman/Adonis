@@ -2,14 +2,14 @@
 	Shown while Dex loads.
 ]]
 
-local TweenService = game:GetService("TweenService")
-
 local Corner = require(script.Parent.Parent.Components.Corner)
 local Label = require(script.Parent.Parent.Components.Label)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local Theme = require(script.Parent.Parent.Theme)
 
---- Shows the loading screen in its own scope. Returns a function which sets the status and progress from 0 to 1.
+--- Shows the loading screen in its own scope. Returns a function which sets the status and
+--- progress from 0 to 1, and one which closes it.
 return function(scope, parent: Instance, version: string)
 	local gui = New(scope, "ScreenGui", { Name = "Dex_Loading", DisplayOrder = 101000, Parent = parent })
 	local panel = New(scope, "Frame", {
@@ -21,6 +21,8 @@ return function(scope, parent: Instance, version: string)
 		Parent = gui,
 	})
 	Corner(scope, panel, "Large", "Border")
+	local scale = New(scope, "UIScale", { Parent = panel })
+	Motion.popIn(scale)
 	Label(scope, {
 		Font = Theme.FontBold,
 		Position = UDim2.fromOffset(20, 18),
@@ -57,9 +59,16 @@ return function(scope, parent: Instance, version: string)
 	})
 	Corner(scope, bar, "Full")
 
-	return function(text: string, progress: number)
+	local function setProgress(text: string, progress: number)
 		status.Text = text
-		TweenService:Create(bar, Theme.Motion, { Size = UDim2.fromScale(progress, 1) }):Play()
+		Motion.to(bar, Motion.Normal, { Size = UDim2.fromScale(progress, 1) })
 		task.wait() -- Lets it be drawn before the next step
 	end
+	local function close()
+		Motion.to(scale, Motion.Normal, { Scale = 0.9 })
+		Motion.to(panel, Motion.Normal, { Position = UDim2.new(0.5, 0, 0.5, -16) }, function()
+			scope:Destroy()
+		end)
+	end
+	return setProgress, close
 end

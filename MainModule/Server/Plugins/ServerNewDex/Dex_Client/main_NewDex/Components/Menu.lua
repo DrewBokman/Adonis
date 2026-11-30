@@ -9,6 +9,7 @@ local Corner = require(script.Parent.Corner)
 local Icon = require(script.Parent.Icon)
 local Interaction = require(script.Parent.Interaction)
 local Label = require(script.Parent.Label)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local State = require(script.Parent.Parent.Core.State)
 local TextField = require(script.Parent.TextField)
@@ -147,6 +148,11 @@ function Menu.open(parentScope, overlay: ScreenGui, options)
 		Parent = blocker,
 	})
 	Corner(scope, panel, "Large", "Border")
+	-- Grows away from where it was opened
+	local opensUp = y < options.Position.Y - 4
+	Motion.set(panel, { Position = UDim2.fromOffset(x, y + (if opensUp then 8 else -8)) })
+	Motion.to(panel, Motion.Normal, { Position = UDim2.fromOffset(x, y) })
+	Motion.popIn(New(scope, "UIScale", { Parent = panel }), 0.96)
 
 	VirtualList(scope, {
 		Items = visible,

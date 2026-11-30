@@ -3,6 +3,7 @@
 ]]
 
 local Corner = require(script.Parent.Corner)
+local Motion = require(script.Parent.Parent.Theme.Motion)
 local New = require(script.Parent.Parent.Core.New)
 local State = require(script.Parent.Parent.Core.State)
 local Theme = require(script.Parent.Parent.Theme)
@@ -20,12 +21,16 @@ return function(scope, options)
 		(container :: any)[property] = value
 	end
 	Corner(scope, container, "Medium")
-	New(scope, "UIStroke", {
-		Color = State.computed(scope, { focused, Theme.Mode }, function(isFocused)
-			return Theme.color(isFocused and "Accent" or "BorderSubtle"):get()
-		end),
-		Parent = container,
-	})
+	local stroke = New(scope, "UIStroke", { Parent = container })
+	local function strokeColor()
+		return Theme.color(if focused:get() then "Accent" else "BorderSubtle"):get()
+	end
+	scope:Add(Theme.Mode:observe(function()
+		Motion.set(stroke, { Color = strokeColor() })
+	end))
+	scope:Add(focused:onChange(function()
+		Motion.to(stroke, Motion.Normal, { Color = strokeColor() })
+	end))
 
 	local box
 	box = New(scope, "TextBox", {
