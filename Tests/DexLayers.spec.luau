@@ -3,7 +3,7 @@
 local fs = require("@lune/fs")
 
 local ROOT = "MainModule/Server/Plugins/ServerNewDex/Dex_Client/main_NewDex"
-local FOLDERS = { "Core", "Theme", "Components", "Data", "Stores", "Actions", "Shell", "Apps", "Legacy" }
+local FOLDERS = { "Core", "Theme", "Components", "Data", "Stores", "Actions", "Shell", "Apps" }
 
 -- What each folder may use, besides itself
 local ALLOWED = {
@@ -15,7 +15,6 @@ local ALLOWED = {
 	Actions = { "Core", "Stores" },
 	Shell = { "Core", "Theme", "Components" },
 	Apps = { "Core", "Theme", "Components", "Stores" },
-	Legacy = { "Core" },
 }
 
 -- The folder or file that a require resolves to, as a list of names below ROOT
@@ -37,9 +36,6 @@ end
 local checked = 0
 local function check(folder, path, source)
 	for expression in string.gmatch(source, "require%(script([%w_%.]*)%)") do
-		if path == "Legacy/Console" then
-			continue -- Replaces require with one for modules it creates itself
-		end
 		local target = resolve(path, expression)
 		local targetPath = `{ROOT}/{table.concat(target, "/")}`
 		assert(
