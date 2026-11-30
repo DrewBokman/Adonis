@@ -1,6 +1,6 @@
 --[[
-	Scripts the user saved to run later. They are kept with the player's Adonis data on the server, so they are
-	there again in other servers and sessions.
+	Scripts the user saved to run later. The server keeps them in memory until the player leaves, so they are
+	there again if Dex is reopened in the same server, but not in other servers.
 ]]
 
 local Server = require(script.Parent.Server)

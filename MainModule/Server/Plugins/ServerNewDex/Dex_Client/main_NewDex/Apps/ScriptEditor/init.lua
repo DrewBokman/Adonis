@@ -130,7 +130,7 @@ return function(scope, content: Frame, context)
 		end
 		Dialog(scope, context.Overlay, {
 			Title = if name then "Save as" else "Save script",
-			Message = "Saved scripts are kept with your Adonis data, so you can run them again in any server.",
+			Message = "Saved scripts are kept until you leave this server.",
 			Fields = { { Key = "Name", Label = "Name", Placeholder = "My script", Default = name } },
 			SubmitText = "Save",
 			OnSubmit = function(values)

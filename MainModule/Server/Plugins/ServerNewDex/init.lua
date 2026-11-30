@@ -72,24 +72,25 @@ return function(Vargs)
 		task.wait()
 	end
 
-	-- Scripts saved with Dex's script editor are kept in the player's Adonis data under this key
-	local SAVED_SCRIPTS_KEY = "DexScripts"
+	-- Scripts saved with Dex's script editor are only kept in this server's memory, by user id, until their owner
+	-- leaves. They are never written to a data store.
 	local MAX_SCRIPTS = 100
 	local MAX_SCRIPT_NAME = 60
 	local MAX_SCRIPT_SOURCE = 100000
-	local MAX_SAVED_SOURCE = 1000000 -- All of a player's scripts together, to stay within the size of their data
-	-- The scripts as JSON, which is how they're stored. Escapes can make that much longer than the scripts, and the
-	-- player's other data, such as warnings and notes, must still fit in the same 4 MB entry.
-	local MAX_SAVED_JSON = 1500000
+	local MAX_SAVED_SOURCE = 1000000 -- All of a player's scripts together, to limit the server's memory
 	local SYNTAX_CHECK_INTERVAL = 0.2 -- Seconds between a player's syntax checks
+	local SessionScripts = {}
 
-	-- Returns the scripts a player saved, as an array of { Name, Source } within their data
+	Service.Players.PlayerRemoving:Connect(function(player)
+		SessionScripts[player.UserId] = nil
+	end)
+
+	-- Returns the scripts a player saved in this server, as an array of { Name, Source }
 	local function savedScripts(player: Player)
-		local data = Core.GetPlayer(player)
-		local list = data[SAVED_SCRIPTS_KEY]
-		if type(list) ~= "table" then
+		local list = SessionScripts[player.UserId]
+		if not list then
 			list = {}
-			data[SAVED_SCRIPTS_KEY] = list
+			SessionScripts[player.UserId] = list
 		end
 		return list
 	end
@@ -101,7 +102,6 @@ return function(Vargs)
 		assert(name ~= "", "The name can't be empty.")
 		assert(#name <= MAX_SCRIPT_NAME, `The name can't be longer than {MAX_SCRIPT_NAME} characters.`)
 		assert(not string.find(name, "%c"), "The name can't contain control characters.")
-		assert(utf8.len(name), "The name contains characters that can't be saved.")
 		return name
 	end
 
@@ -334,8 +334,6 @@ return function(Vargs)
 			local name, source = checkScriptName(args[1]), args[2]
 			assert(type(source) == "string", "The script must be text.")
 			assert(#source <= MAX_SCRIPT_SOURCE, `Scripts can't be longer than {MAX_SCRIPT_SOURCE} characters.`)
-			-- Data stores refuse text that isn't valid UTF-8, which would stop all of the player's data from saving
-			assert(utf8.len(source), "The script contains characters that can't be saved.")
 
 			local list = savedScripts(realPlr)
 			local index = findScript(list, name)
@@ -347,10 +345,6 @@ return function(Vargs)
 			end
 			assert(total <= MAX_SAVED_SOURCE, "There isn't room for this script. Delete scripts you don't need.")
 			assert(index or #list < MAX_SCRIPTS, `You can't save more than {MAX_SCRIPTS} scripts.`)
-			local updated = table.clone(list)
-			updated[index or #updated + 1] = { Name = name, Source = source }
-			local encoded = game:GetService("HttpService"):JSONEncode(updated)
-			assert(#encoded <= MAX_SAVED_JSON, "There isn't room for this script. Delete scripts you don't need.")
 			if index then
 				list[index] = { Name = name, Source = source }
 			else
