@@ -31,7 +31,13 @@ function Properties.new(scope, selection, settings, api, rmd, access)
 		_api = api,
 		_rmd = rmd,
 		_descriptors = {},
-		_expanded = { ["Category Surface"] = false, ["Category Surface Inputs"] = false },
+		_expanded = {
+			["Category Surface"] = false,
+			["Category Surface Inputs"] = false,
+			-- Shows the preview of sounds
+			["Sound.SoundId"] = true,
+			["AudioPlayer.Asset"] = true,
+		},
 		_readable = {},
 		_types = {},
 	}, Properties)
@@ -304,6 +310,12 @@ function Properties:_readRoot(row, object)
 		return if typeof(value) == row.Attribute then value else nil
 	end
 	local ok, value = self._access.read(object, row.Name)
+	return if ok then value else nil
+end
+
+--- Returns a property of an instance, or nil if it can't be read.
+function Properties:Get(object, name: string)
+	local ok, value = self._access.read(object, name)
 	return if ok then value else nil
 end
 

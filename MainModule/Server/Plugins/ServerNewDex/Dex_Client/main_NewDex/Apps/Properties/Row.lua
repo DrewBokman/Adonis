@@ -2,9 +2,12 @@
 	A row of Properties. One row can show any kind of property, since rows are reused while scrolling.
 ]]
 
+local RunService = game:GetService("RunService")
+
 local Checkbox = require(script.Parent.Parent.Parent.Components.Checkbox)
 local Corner = require(script.Parent.Parent.Parent.Components.Corner)
 local Icon = require(script.Parent.Parent.Parent.Components.Icon)
+local Input = require(script.Parent.Parent.Parent.Core.Input)
 local Interaction = require(script.Parent.Parent.Parent.Components.Interaction)
 local Label = require(script.Parent.Parent.Parent.Components.Label)
 local Motion = require(script.Parent.Parent.Parent.Theme.Motion)
@@ -18,8 +21,8 @@ local SWATCH_TYPES = { Color3 = true, BrickColor = true, ColorSequence = true }
 local EDITOR_TYPES = { NumberSequence = true, ColorSequence = true }
 
 --[[
-	Context: Properties, Settings, Selection, and the callbacks OnEnum, OnPick, OnClear, OnEditor, OnAttributeMenu,
-	OnRemoveTag, OnAddTag, OnAddAttribute and OnPlay, each given the row and the button that was used.
+	Context: Properties, Settings, Selection, Sound (a SoundPreview), and the callbacks OnEnum, OnPick, OnClear, OnEditor, OnAttributeMenu,
+	OnRemoveTag, OnAddTag and OnAddAttribute, each given the row and the button that was used.
 ]]
 return function(scope, item, container, context)
 	local properties = context.Properties
@@ -117,7 +120,46 @@ return function(scope, item, container, context)
 		Parent = value,
 	})
 	local playIcon = Icon.new(scope, { Position = UDim2.fromOffset(2, 2), Parent = play })
-	Icon.setMisc(playIcon, "Play")
+	local timeline = New(scope, "TextButton", {
+		Position = UDim2.fromOffset(32, 0),
+		Size = UDim2.new(1, -82, 1, 0),
+		Parent = value,
+	})
+	local track = New(scope, "Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		BackgroundColor3 = Theme.color("Press"),
+		BackgroundTransparency = 0,
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.new(1, 0, 0, 4),
+		Parent = timeline,
+	})
+	Corner(scope, track, "Full")
+	local progress = New(scope, "Frame", {
+		BackgroundColor3 = Theme.color("Accent"),
+		BackgroundTransparency = 0,
+		Size = UDim2.fromScale(0, 1),
+		Parent = track,
+	})
+	Corner(scope, progress, "Full")
+	local length = Label(scope, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 0),
+		Size = UDim2.new(0, 38, 1, 0),
+		TextColor3 = Theme.color("TextMuted"),
+		TextSize = Theme.Text.Small,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = value,
+	})
+
+	local function updateSound()
+		local row = item:get()
+		if row and row.Kind == "Sound" then
+			local position, seconds = context.Sound:GetProgress(row.Objects[1])
+			progress.Size = UDim2.fromScale(position, 1)
+			length.Text = if seconds > 0 then string.format("%d:%02d", seconds // 60, math.floor(seconds % 60)) else ""
+			Icon.setMisc(playIcon, if context.Sound.Playing:get() == row.Objects[1] then "Pause" else "Play")
+		end
+	end
 
 	local function isPicking(row): boolean
 		local pick = context.Selection.Pick:get()
@@ -207,6 +249,12 @@ return function(scope, item, container, context)
 		name.Position = UDim2.fromOffset(left + 22, 0)
 		name.Size = if isCategory then UDim2.new(1, -22, 1, 0) else UDim2.new(0.5, -left - 26, 1, 0)
 		play.Visible = kind == "Sound"
+		timeline.Visible = kind == "Sound"
+		length.Visible = kind == "Sound"
+		if kind == "Sound" then
+			listening:Connect(RunService.Heartbeat, updateSound)
+			updateSound()
+		end
 
 		local typeName = isProperty and row.Type.Name or ""
 		local category = isProperty and row.Type.Category or ""
@@ -313,6 +361,19 @@ return function(scope, item, container, context)
 		end
 	end)
 	scope:Connect(play.Activated, function()
-		context.OnPlay(item:get(), playIcon)
+		context.Sound:Toggle(item:get().Objects[1])
+		updateSound()
+	end)
+	scope:Connect(timeline.InputBegan, function(input)
+		if not Input.isPrimary(input) then
+			return
+		end
+		local instance = item:get().Objects[1]
+		local function seek(position)
+			local offset = position.X - timeline.AbsolutePosition.X
+			context.Sound:Seek(instance, offset / math.max(timeline.AbsoluteSize.X, 1))
+		end
+		seek(input.Position)
+		Input.drag(scope, input, seek)
 	end)
 end

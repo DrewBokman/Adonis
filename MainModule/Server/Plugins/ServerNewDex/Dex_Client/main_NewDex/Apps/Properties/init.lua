@@ -178,7 +178,7 @@ return function(scope, content: Frame, context)
 		OnAddAttribute = function()
 			openAttributeDialog()
 		end,
-		OnPlay = SoundPreview(scope, overlay),
+		Sound = SoundPreview.new(scope, overlay, properties, selection),
 	}
 
 	VirtualList(scope, {
