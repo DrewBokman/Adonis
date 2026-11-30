@@ -22,6 +22,7 @@ local VERSION = "Beta 1.1.0 Adonis"
 local ClientAccess = require(script.Stores.ClientAccess)
 local AboutApp = require(script.Apps.About)
 local ClickToSelect = require(script.Apps.Explorer.ClickToSelect)
+local CodeAssist = require(script.Stores.CodeAssist)
 local ConsoleApp = require(script.Apps.Console)
 local Contexts = require(script.Stores.Contexts)
 local ContextSwitcher = require(script.Shell.ContextSwitcher)
@@ -41,6 +42,8 @@ local PropertiesApp = require(script.Apps.Properties)
 local Reflection = require(script.Data.Reflection)
 local RemoteInstance = require(script.Stores.RemoteInstance)
 local Scope = require(script.Core.Scope)
+local ScriptEditorApp = require(script.Apps.ScriptEditor)
+local Scripts = require(script.Stores.Scripts)
 local Selection = require(script.Stores.Selection)
 local SelectionVisuals = require(script.Apps.Explorer.SelectionVisuals)
 local ServerAccess = require(script.Stores.ServerAccess)
@@ -146,16 +149,58 @@ propertiesWindow = windows:AddWindow({
 		})
 	end,
 })
-local consoleOpen = State.value(false)
-local consoleWindow = windows:AddWindow({
+-- The console and the script editor run code through the same executor, on the same side, with the same help
+local executor = Executor.new()
+local codeAssist = CodeAssist.new(api)
+local savedScripts = Scripts.new()
+local runView = State.value("Client")
+local editorIncoming = State.value(nil)
+local consoleOpen, editorOpen = State.value(false), State.value(false)
+local consoleWindow, editorWindow
+consoleWindow = windows:AddWindow({
 	Title = "Console",
-	Size = Vector2.new(660, 400),
+	Size = Vector2.new(720, 420),
 	Build = function(windowScope, content)
-		ConsoleApp(windowScope, content, { Logs = logs, Executor = Executor.new(), Overlay = overlay, Open = consoleOpen })
+		ConsoleApp(windowScope, content, {
+			Logs = logs,
+			Executor = executor,
+			Overlay = overlay,
+			Open = consoleOpen,
+			View = runView,
+			CodeAssist = codeAssist,
+			Scripts = savedScripts,
+			OpenEditor = function(code)
+				editorWindow.Open:set(true)
+				if code then
+					editorIncoming:set({ Code = code })
+				end
+			end,
+		})
 	end,
 })
 scope:Add(consoleWindow.Open:onChange(function(open)
 	consoleOpen:set(open)
+end))
+editorWindow = windows:AddWindow({
+	Title = "Script Editor",
+	Size = Vector2.new(820, 520),
+	Build = function(windowScope, content)
+		ScriptEditorApp(windowScope, content, {
+			Scripts = savedScripts,
+			Executor = executor,
+			CodeAssist = codeAssist,
+			Overlay = overlay,
+			View = runView,
+			Open = editorOpen,
+			Incoming = editorIncoming,
+			ShowConsole = function()
+				consoleWindow.Open:set(true)
+			end,
+		})
+	end,
+})
+scope:Add(editorWindow.Open:onChange(function(open)
+	editorOpen:set(open)
 end))
 modelWindow = windows:AddWindow({
 	Title = "Model Viewer",
@@ -255,6 +300,7 @@ Launcher(scope, launcherGui, {
 		toApp("Explorer", explorer),
 		toApp("Properties", propertiesWindow),
 		toApp("Console", consoleWindow),
+		toApp("Script Editor", editorWindow),
 		toApp("Model Viewer", modelWindow),
 		toApp("Settings", settingsWindow),
 		toApp("About", aboutWindow),

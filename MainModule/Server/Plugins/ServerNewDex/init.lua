@@ -72,6 +72,48 @@ return function(Vargs)
 		task.wait()
 	end
 
+	-- Scripts saved with Dex's script editor are only kept in this server's memory, by user id, until their owner
+	-- leaves. They are never written to a data store.
+	local MAX_SCRIPTS = 100
+	local MAX_SCRIPT_NAME = 60
+	local MAX_SCRIPT_SOURCE = 100000
+	local MAX_SAVED_SOURCE = 1000000 -- All of a player's scripts together, to limit the server's memory
+	local SYNTAX_CHECK_INTERVAL = 0.2 -- Seconds between a player's syntax checks
+	local SessionScripts = {}
+
+	Service.Players.PlayerRemoving:Connect(function(player)
+		SessionScripts[player.UserId] = nil
+	end)
+
+	-- Returns the scripts a player saved in this server, as an array of { Name, Source }
+	local function savedScripts(player: Player)
+		local list = SessionScripts[player.UserId]
+		if not list then
+			list = {}
+			SessionScripts[player.UserId] = list
+		end
+		return list
+	end
+
+	-- Returns a script's name if it can be used, or errors with the reason
+	local function checkScriptName(name)
+		assert(type(name) == "string", "The name must be text.")
+		name = string.match(name, "^%s*(.-)%s*$")
+		assert(name ~= "", "The name can't be empty.")
+		assert(#name <= MAX_SCRIPT_NAME, `The name can't be longer than {MAX_SCRIPT_NAME} characters.`)
+		assert(not string.find(name, "%c"), "The name can't contain control characters.")
+		return name
+	end
+
+	local function findScript(list, name: string): number?
+		for index, entry in list do
+			if entry.Name == name then
+				return index
+			end
+		end
+		return nil
+	end
+
 	local Actions = {
 		destroy = function(p: Player, args, realPlr: Player)
 			if args[1]:IsA("Player") then
@@ -276,6 +318,81 @@ return function(Vargs)
 			-- This handles bytecode compilation and client execution automatically
 			Remote.LoadCode(realPlr, args[1], false)
 			return true
+		end,
+
+		-- The scripts the player saved with the script editor
+		listscripts = function(_Player, _args, realPlr: Player)
+			local result = {}
+			for _, entry in savedScripts(realPlr) do
+				table.insert(result, { Name = entry.Name, Source = entry.Source })
+			end
+			return result
+		end,
+
+		-- Saves a script, replacing one with the same name
+		savescript = function(_Player, args, realPlr: Player)
+			local name, source = checkScriptName(args[1]), args[2]
+			assert(type(source) == "string", "The script must be text.")
+			assert(#source <= MAX_SCRIPT_SOURCE, `Scripts can't be longer than {MAX_SCRIPT_SOURCE} characters.`)
+
+			local list = savedScripts(realPlr)
+			local index = findScript(list, name)
+			local total = #source
+			for position, entry in list do
+				if position ~= index then
+					total += #entry.Source
+				end
+			end
+			assert(total <= MAX_SAVED_SOURCE, "There isn't room for this script. Delete scripts you don't need.")
+			assert(index or #list < MAX_SCRIPTS, `You can't save more than {MAX_SCRIPTS} scripts.`)
+			if index then
+				list[index] = { Name = name, Source = source }
+			else
+				table.insert(list, { Name = name, Source = source })
+			end
+			return true
+		end,
+
+		renamescript = function(_Player, args, realPlr: Player)
+			local name, newName = checkScriptName(args[1]), checkScriptName(args[2])
+			local list = savedScripts(realPlr)
+			local index = assert(findScript(list, name), "That script doesn't exist.")
+			assert(name == newName or not findScript(list, newName), "A script with that name already exists.")
+			list[index] = { Name = newName, Source = list[index].Source }
+			return true
+		end,
+
+		deletescript = function(_Player, args, realPlr: Player)
+			local list = savedScripts(realPlr)
+			local index = findScript(list, checkScriptName(args[1]))
+			if index then
+				table.remove(list, index)
+			end
+			return true
+		end,
+
+		-- Compiles code with the compiler that runs it, without running it. Returns the syntax error, if there is one.
+		checksyntax = function(Player, args)
+			local source = args[1]
+			assert(type(source) == "string" and #source <= MAX_SCRIPT_SOURCE * 2, "Invalid code.")
+			local now = os.clock()
+			if Player.LastSyntaxCheck and now - Player.LastSyntaxCheck < SYNTAX_CHECK_INTERVAL then
+				return { Throttled = true }
+			end
+			Player.LastSyntaxCheck = now
+
+			local compiled, problem = Core.Loadstring(source, "LuaC")
+			if compiled or type(problem) ~= "string" then
+				return nil
+			end
+			-- The error is raised within the compiler, so it starts with the compiler's own position, which is removed.
+			-- What remains is like [string "::Adonis::Loadstring::"]:5: '=' expected near 'x'
+			local cleaned = string.gsub(problem, "^.-LuaX:%d+: ", "", 1)
+			local line, message = string.match(cleaned, "%]:(%d+): ([^\n]+)")
+			if not line then
+				line, message = string.match(cleaned, ":(%d+): ([^\n]+)")
+			end
+			return { Line = tonumber(line) or 1, Message = message or string.match(cleaned, "^[^\n]*") }
 		end,
 
 		getserverloghistory = function(_Player: Player, _args, realPlr: Player)

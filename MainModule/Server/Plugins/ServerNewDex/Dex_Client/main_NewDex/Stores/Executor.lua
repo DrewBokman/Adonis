@@ -19,17 +19,23 @@ function Executor.new()
 	}, Executor)
 end
 
---- Runs code in a context. Yields.
-function Executor:Run(code: string, context: string)
-	if self._history[#self._history] ~= code then
-		table.insert(self._history, code)
-		if #self._history > LIMIT then
-			table.remove(self._history, 1)
+--[[
+	Runs code in a context. Yields. With a label, such as the name of a saved script, the label is logged instead of
+	the code, and the code isn't added to the history of the console.
+]]
+function Executor:Run(code: string, context: string, label: string?)
+	if label then
+		print(`> Running {label} on the {string.lower(context)}`)
+	else
+		if self._history[#self._history] ~= code then
+			table.insert(self._history, code)
+			if #self._history > LIMIT then
+				table.remove(self._history, 1)
+			end
 		end
+		self._position = 0
+		print(`> {code}`)
 	end
-	self._position = 0
-
-	print(`> {code}`)
 	local ok, result = Server.invoke(if context == "Server" then "Loadstring" else "LoadstringClient", code)
 	if not ok or result ~= true then
 		local reason = if ok then "It was refused." else string.gsub(tostring(result), "^[%w_%.]+:%d+: ", "")
