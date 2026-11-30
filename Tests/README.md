@@ -17,6 +17,8 @@ lune run Tests/AdminMute.spec.luau
 lune run Tests/AdminCooldownUpdates.spec.luau
 lune run Tests/AdminFormatting.spec.luau
 lune run Tests/AdminIdentity.spec.luau
+lune run Tests/DexWindow.spec.luau
+lune run Tests/DexLayers.spec.luau
 selene ./Tests
 ```
 
@@ -36,3 +38,5 @@ selene ./Tests
 * The Admin tests use lune, which is only a substitute - none boot Roblox or verify engine behaviour.
 
 The CI workflow installs Lune 0.11.0 and runs every `Tests/*.spec.luau` file. Stand-alone tests should be kept focused on behaviour that can be exercised reliably, with the current source (no test-driven development on master!) and Lune's runtime.
+* `DexWindow.spec.luau` loads Dex's actual UI core and checks which rows of long lists are made, that state observers are isolated, and that bursts of changes are drawn once.
+* `DexLayers.spec.luau` checks that every require in Dex exists and that its folders only use the ones they may, so apps stay separate from each other.
