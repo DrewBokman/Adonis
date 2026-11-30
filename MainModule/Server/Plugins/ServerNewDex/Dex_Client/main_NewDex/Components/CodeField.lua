@@ -162,9 +162,24 @@ return function(scope, options)
 	end
 
 	local previous = ""
+	-- Until when a tab typed by the text box is dropped, as the Tab key was already handled
+	local swallowTabUntil = 0
 	scope:Connect(box:GetPropertyChangedSignal("Text"), function()
 		local line = string.gsub(box.Text, "[\r\n]+", " ")
-		if line ~= box.Text then
+		if string.find(line, "\t") then
+			local cursor = box.CursorPosition
+			local tab = string.find(line, "\t")
+			if os.clock() < swallowTabUntil then
+				swallowTabUntil = 0
+				line = string.sub(line, 1, tab - 1) .. string.sub(line, tab + 1)
+			end
+			line = string.gsub(line, "\t", "    ")
+			box.Text = line
+			if cursor > tab then
+				box.CursorPosition = math.min(cursor - 1, #line + 1)
+			end
+			return
+		elseif line ~= box.Text then
 			box.Text = line
 			return
 		end
@@ -207,7 +222,8 @@ return function(scope, options)
 				scroller.CanvasPosition = Vector2.new(x - width + 4, 0)
 			end
 		end
-		if suggestions then
+		-- A change of the text that wasn't handled yet moved the caret, which the text's handler deals with
+		if suggestions and box.Text == previous then
 			local word = string.sub(box.Text, suggestions.From, box.CursorPosition - 1)
 			if box.CursorPosition < suggestions.From or string.find(word, "[^%w_]") then
 				closePopup()
@@ -238,12 +254,16 @@ return function(scope, options)
 		elseif key == Enum.KeyCode.Escape then
 			closePopup()
 		elseif key == Enum.KeyCode.Tab and suggestions then
-			local before = box.Text
-			task.defer(function()
-				-- The text box may type a tab first
-				setText(before)
-				accept()
-			end)
+			-- Handled at once, while the suggestions are still shown. A tab the text box typed first is removed,
+			-- and one it types after this is dropped.
+			swallowTabUntil = os.clock() + 0.3
+			local cursor = box.CursorPosition
+			if cursor > 1 and string.sub(box.Text, cursor - 1, cursor - 1) == "\t" then
+				setText(string.sub(box.Text, 1, cursor - 2) .. string.sub(box.Text, cursor))
+				box.CursorPosition = cursor - 1
+				swallowTabUntil = 0
+			end
+			accept()
 		elseif
 			key == Enum.KeyCode.Space
 			and (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl))

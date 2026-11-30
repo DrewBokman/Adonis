@@ -365,19 +365,21 @@ return function(scope, options)
 
 	-- Typing
 	local previousText = ""
+	-- Until when a tab typed by the text box is dropped, as the Tab key was already handled
+	local swallowTabUntil = 0
 	local function onTextChanged()
 		local source = box.Text
 		local removed, inserted, at = difference(previousText, source)
-		if suggestions and removed == "" and inserted == "\t" then
-			-- The text box typed a tab, which picks the suggestion instead
-			setText(previousText)
-			box.CursorPosition = at
-			accept()
-			return
-		elseif string.find(source, "[\t\r]") then
+		if string.find(source, "[\t\r]") then
 			-- Tabs become spaces and carriage returns are dropped, keeping the caret where it was
 			local cursor = box.CursorPosition
 			local before = string.sub(source, 1, math.max(0, cursor - 1))
+			if os.clock() < swallowTabUntil and string.find(before, "\t") then
+				swallowTabUntil = 0
+				local tab = string.find(before, "\t[^\t]*$")
+				source = string.sub(source, 1, tab - 1) .. string.sub(source, tab + 1)
+				before = string.sub(before, 1, tab - 1) .. string.sub(before, tab + 1)
+			end
 			local fixedBefore = string.gsub(string.gsub(before, "\r", ""), "\t", INDENT)
 			local fixed = string.gsub(string.gsub(source, "\r", ""), "\t", INDENT)
 			box.Text = fixed
@@ -448,7 +450,9 @@ return function(scope, options)
 			lastCursor = box.CursorPosition
 		end
 		followCaret()
-		if suggestions then
+		-- While a change of the text hasn't been handled, the caret moved because of it, which the text's handler
+		-- deals with. Signals may be deferred, so this can run first.
+		if suggestions and box.Text == previousText then
 			-- The caret left the word being completed
 			local cursor = box.CursorPosition
 			local word = string.sub(box.Text, suggestions.From, cursor - 1)
@@ -520,17 +524,20 @@ return function(scope, options)
 		elseif key == Enum.KeyCode.Escape then
 			closePopup()
 		elseif key == Enum.KeyCode.Tab then
-			local before = box.Text
-			task.defer(function()
-				-- Only if the text box didn't type a tab itself, which is turned into spaces
-				if box.Text == before then
-					if suggestions then
-						accept()
-					else
-						replace(box.CursorPosition, box.CursorPosition, INDENT)
-					end
-				end
-			end)
+			-- Handled at once, while the suggestions are still shown. Whether and when the text box types a tab
+			-- itself varies, so one typed before this is removed, and one typed after it is dropped.
+			swallowTabUntil = os.clock() + 0.3
+			local cursor = box.CursorPosition
+			if cursor > 1 and string.sub(box.Text, cursor - 1, cursor - 1) == "\t" then
+				replace(cursor - 1, cursor, "")
+				cursor -= 1
+				swallowTabUntil = 0
+			end
+			if suggestions then
+				accept()
+			else
+				replace(cursor, cursor, INDENT)
+			end
 		elseif key == Enum.KeyCode.F5 then
 			if options.OnRun then
 				options.OnRun()
