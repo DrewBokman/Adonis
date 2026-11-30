@@ -27,7 +27,7 @@ local function validateName(name: string): string?
 	return nil
 end
 
---- Fills a window. Context: Properties, Selection, Settings, Overlay and OpenEditor(type, value, position, onChanged).
+--- Fills a window. Context: Properties, Selection, Settings, Overlay and OpenEditor(type, value, onApply).
 return function(scope, content: Frame, context)
 	local properties, selection, overlay = context.Properties, context.Selection, context.Overlay
 
@@ -121,10 +121,9 @@ return function(scope, content: Frame, context)
 			selection.Pick:set(nil)
 			properties:Write(row, nil)
 		end,
-		OnEditor = function(row, button)
+		OnEditor = function(row)
 			local current = properties:Read(row)
-			local position = button.AbsolutePosition + Vector2.new(0, button.AbsoluteSize.Y)
-			context.OpenEditor(row.Type.Name, current, position, function(value)
+			context.OpenEditor(row.Type.Name, current, function(value)
 				properties:Write(row, value)
 			end)
 		end,
@@ -150,7 +149,7 @@ return function(scope, content: Frame, context)
 					table.insert(options.Items, 1, {
 						Text = "Open editor",
 						OnActivated = function()
-							context.OpenEditor(row.Type.Name, properties:Read(row), options.Position, function(value)
+							context.OpenEditor(row.Type.Name, (properties:Read(row)), function(value)
 								properties:Write(row, value)
 							end)
 						end,

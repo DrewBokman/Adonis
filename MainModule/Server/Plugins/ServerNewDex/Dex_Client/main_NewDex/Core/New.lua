@@ -18,6 +18,7 @@ local DEFAULTS = {
 		ClearTextOnFocus = false,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	},
+	ViewportFrame = { BorderSizePixel = 0 },
 	ImageLabel = { BorderSizePixel = 0, BackgroundTransparency = 1 },
 	ScrollingFrame = { BorderSizePixel = 0, BackgroundTransparency = 1, CanvasSize = UDim2.new() },
 	ScreenGui = { ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling },

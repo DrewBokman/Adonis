@@ -22,6 +22,14 @@ return {
 		TextDisabled = rgb(108, 113, 128),
 		Danger = rgb(255, 99, 99),
 		IconTint = rgb(255, 255, 255),
+		Info = rgb(120, 190, 255),
+		Warning = rgb(255, 176, 92),
+		CodeKeyword = rgb(248, 109, 124),
+		CodeGlobal = rgb(132, 214, 247),
+		CodeCall = rgb(253, 251, 172),
+		CodeString = rgb(173, 241, 149),
+		CodeNumber = rgb(255, 198, 0),
+		CodeComment = rgb(120, 126, 142),
 	},
 	Light = {
 		Background = rgb(236, 238, 243),
@@ -40,5 +48,13 @@ return {
 		TextDisabled = rgb(140, 147, 162),
 		Danger = rgb(200, 40, 40),
 		IconTint = rgb(150, 152, 162), -- The icons are made for dark backgrounds
+		Info = rgb(20, 110, 190),
+		Warning = rgb(176, 92, 0),
+		CodeKeyword = rgb(190, 40, 70),
+		CodeGlobal = rgb(0, 110, 160),
+		CodeCall = rgb(120, 90, 0),
+		CodeString = rgb(30, 120, 40),
+		CodeNumber = rgb(160, 95, 0),
+		CodeComment = rgb(120, 126, 140),
 	},
 }

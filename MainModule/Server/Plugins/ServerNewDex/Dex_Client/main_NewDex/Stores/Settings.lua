@@ -1,9 +1,6 @@
 --[[
-	Dex's settings. Legacy apps share this table, so settings are read when needed rather than copied.
-	The Theme section only concerns legacy apps; everything else uses the tokens in Theme.
+	Dex's settings. They are read when needed rather than copied, since they can be changed at any time.
 ]]
-
-local rgb = Color3.fromRGB
 
 return {
 	Explorer = {
@@ -22,54 +19,5 @@ return {
 		NumberRounding = 3,
 		ShowAttributes = false,
 		MaxAttributes = 50,
-		ScaleType = 1,
-	},
-	Theme = {
-		Main1 = rgb(32, 34, 41),
-		Main2 = rgb(24, 26, 31),
-		Outline1 = rgb(36, 38, 46),
-		Outline2 = rgb(48, 51, 61),
-		Outline3 = rgb(36, 38, 46),
-		TextBox = rgb(15, 16, 20),
-		Menu = rgb(32, 34, 41),
-		ListSelection = rgb(38, 66, 130),
-		Button = rgb(40, 43, 52),
-		ButtonHover = rgb(50, 54, 65),
-		ButtonPress = rgb(32, 34, 41),
-		Highlight = rgb(75, 80, 96),
-		Text = rgb(232, 234, 240),
-		PlaceholderText = rgb(108, 113, 128),
-		Important = rgb(255, 99, 99),
-		ExplorerIconMap = "",
-		MiscIconMap = "",
-		Syntax = {
-			Text = rgb(204, 204, 204),
-			Background = rgb(36, 36, 36),
-			Selection = rgb(255, 255, 255),
-			SelectionBack = rgb(11, 90, 175),
-			Operator = rgb(204, 204, 204),
-			Number = rgb(255, 198, 0),
-			String = rgb(173, 241, 149),
-			Comment = rgb(102, 102, 102),
-			Keyword = rgb(248, 109, 124),
-			Error = rgb(255, 0, 0),
-			FindBackground = rgb(141, 118, 0),
-			MatchingWord = rgb(85, 85, 85),
-			BuiltIn = rgb(132, 214, 247),
-			CurrentLine = rgb(45, 50, 65),
-			LocalMethod = rgb(253, 251, 172),
-			LocalProperty = rgb(97, 161, 241),
-			Nil = rgb(255, 198, 0),
-			Bool = rgb(255, 198, 0),
-			Function = rgb(248, 109, 124),
-			Local = rgb(248, 109, 124),
-			Self = rgb(248, 109, 124),
-			FunctionName = rgb(253, 251, 172),
-			Bracket = rgb(204, 204, 204),
-		},
-	},
-	Window = {
-		TitleOnMiddle = false,
-		Transparency = 0.2,
 	},
 }
