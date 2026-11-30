@@ -13,6 +13,7 @@ return function(Vargs)
 	local Admin = Server.Admin
 	local Core = Server.Core
 
+	local ServerContext = require(script.ServerContext)
 	local ServerNewDex = {}
 
 	local newDex_main = script:WaitForChild("Dex_Client", 120)
@@ -65,6 +66,12 @@ return function(Vargs)
 		end
 	end)
 
+	-- Waits until instances created so far are sent to clients. They would receive nil for an instance returned sooner.
+	local function waitForReplication()
+		task.wait()
+		task.wait()
+	end
+
 	local Actions = {
 		destroy = function(p: Player, args, realPlr: Player)
 			if args[1]:IsA("Player") then
@@ -91,15 +98,16 @@ return function(Vargs)
 
 			local new = obj:Clone()
 			new.Parent = par
+			waitForReplication()
 
 			return new
 		end,
 		copy = function(Player: Player, args)
 			local obj = args[1]
-			local new = obj:Clone()
+			local new = assert(obj:Clone(), "This instance can't be copied.")
 			table.insert(Player.Clipboard, new)
 
-			return new -- It seems like this returns nil to the client, if the parent is nil.
+			return true -- The copy has no parent, so the client wouldn't receive it
 		end,
 		paste = function(Player: Player, args)
 			local parent = args[1]
@@ -111,6 +119,8 @@ return function(Vargs)
 				table.insert(pastedObjects, cloned)
 			end
 
+			waitForReplication()
+
 			return pastedObjects
 		end,
 		setproperty = function(Player: Player, args)
@@ -118,41 +128,79 @@ return function(Vargs)
 			local prop = args[2]
 			local value = args[3]
 
-			if value ~= nil then
-				-- Auto-add rbxassetid:// prefix for asset ID properties if user just entered a number
-				if type(value) == "string" then
-					local propLower = prop:lower()
-					-- Check if this is an asset ID property
-					local isAssetIdProp = propLower:match("id$")
-						or propLower:match("texture")
-						or propLower:match("image")
-						or propLower:match("sound")
-						or propLower:match("mesh")
-						or propLower:match("skybox")
-						or propLower:match("decal")
+			-- Auto-add rbxassetid:// prefix for asset ID properties if user just entered a number
+			if type(value) == "string" then
+				local propLower = prop:lower()
+				-- Check if this is an asset ID property
+				local isAssetIdProp = propLower:match("id$")
+					or propLower:match("texture")
+					or propLower:match("image")
+					or propLower:match("sound")
+					or propLower:match("mesh")
+					or propLower:match("skybox")
+					or propLower:match("decal")
 
-					-- If it's an asset property and the value is just digits, add the prefix
-					if isAssetIdProp and value:match("^%d+$") then
-						value = "rbxassetid://" .. value
-					end
+				-- If it's an asset property and the value is just digits, add the prefix
+				if isAssetIdProp and value:match("^%d+$") then
+					value = "rbxassetid://" .. value
 				end
-
-				obj[prop] = value
-				return true
 			end
+
+			-- Instances that only exist on the client arrive as nil, so nil never clears anything (see clear)
+			-- Removing players is up to destroy, which compares ranks
+			if value == nil or (prop == "Parent" and obj:IsA("Player")) then
+				return false
+			end
+
+			obj[prop] = value
+			return true
 		end,
 		setpropertyattribute = function(Player: Player, args)
 			local obj = args[1]
 			local attributeName = args[2]
 			local value = args[3]
 
-			if value ~= nil then
-				obj:SetAttribute(attributeName, value)
-				return true
+			if value == nil then
+				return false
 			end
+
+			obj:SetAttribute(attributeName, value)
+			return true
+		end,
+		-- Views the game as the server sees it
+		servercontext = function(_Player: Player, args, realPlr: Player)
+			return ServerContext.request(realPlr, table.unpack(args, 1, table.maxn(args)))
+		end,
+		-- Sets a property to nil or removes an attribute. Parent is excluded, because that is what destroy is for.
+		clear = function(Player: Player, args)
+			local obj, name, isAttribute = args[1], args[2], args[3]
+			if isAttribute then
+				obj:SetAttribute(name, nil)
+			else
+				assert(name ~= "Parent", "Parent can't be cleared.")
+				obj[name] = nil
+			end
+			return true
+		end,
+		-- Replaces a model by all of its children, including those which aren't streamed to the client.
+		ungroup = function(Player: Player, args)
+			local model = args[1]
+			assert(model:IsA("Model") and not model:IsA("WorldRoot"), "Only models can be ungrouped.")
+			local parent = assert(model.Parent, "The model has no parent.")
+			local children = model:GetChildren()
+			for _, child in children do
+				child.Parent = parent
+			end
+			model:Destroy()
+			waitForReplication()
+
+			return children
 		end,
 		instancenew = function(Player: Player, args)
-			return Service.New(args[1], args[2])
+			local new = Service.New(args[1], args[2])
+			waitForReplication()
+
+			return new
 		end,
 		callfunction = function(Player: Player, args)
 			local rets = { pcall(function()
@@ -251,13 +299,19 @@ return function(Vargs)
 				end
 
 				local args = { ... }
-				local Suppliments = args[1]
 
 				local Action = string.lower(assert(Action, "Method argument missing!"))
 				local MethodFunction =
 					assert(Actions[Action], `{Plr.Name} attempted to use an action that wasn't defined: {Action}`)
 
-				return MethodFunction(pData, args, Plr)
+				if Action == "servercontext" then
+					return MethodFunction(pData, args, Plr)
+				end
+
+				-- Whoever refers to instances by id can't receive them, so they're told about them by id as well
+				local usesReferences = ServerContext.decode(Plr, args)
+				local result = MethodFunction(pData, args, Plr)
+				return if usesReferences then ServerContext.encode(Plr, result) else result
 			end
 		end
 
