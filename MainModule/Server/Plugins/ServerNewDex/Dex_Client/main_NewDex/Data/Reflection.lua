@@ -6,7 +6,7 @@
 ]]
 
 local ReflectionService = game:GetService("ReflectionService")
-local DataMaps = require(script.Parent:WaitForChild("Data"))
+local DataMaps = require(script.Parent:WaitForChild("ClassData"))
 
 local Reflection = {}
 
