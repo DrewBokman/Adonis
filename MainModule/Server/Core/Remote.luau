@@ -533,7 +533,7 @@ return function(Vargs, GetEnv)
 
 			AudioLib = function(p, args)
 				local AdminLevel = Admin.GetLevel(p)
-				if Commands.Music and Admin.CheckComLevel(AdminLevel, Commands.Music) then
+				if Commands.Music and Admin.CheckComLevel(AdminLevel, Commands.Music.AdminLevel) then
 					local audioLib = Functions.AudioLib
 
 					if not Functions.AudioLib then
