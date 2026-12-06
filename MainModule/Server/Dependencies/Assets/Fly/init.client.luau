@@ -75,7 +75,7 @@ local inputConnection = RunService.PreSimulation:Connect(function()
 	end
 end)
 
-if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+if UserInputService.TouchEnabled then
 	ContextActionService:BindAction(TOGGLE_ACTION, function(_, state)
 		if state == Enum.UserInputState.Begin then
 			touchToggle:Fire(true)
@@ -85,6 +85,8 @@ if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
 		return Enum.ContextActionResult.Sink
 	end, true)
 	ContextActionService:SetTitle(TOGGLE_ACTION, TOGGLE_ACTION)
+	--// default slot sits on the jump button
+	ContextActionService:SetPosition(TOGGLE_ACTION, UDim2.fromScale(0.64, 0.1))
 end
 
 local function cleanup()
